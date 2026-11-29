@@ -1579,6 +1579,14 @@ export async function updateSystemSettings(updates: Partial<SystemSettings>): Pr
 export async function getProfiles(): Promise<Profile[]> {
   if (isSupabaseConfigured()) {
     try {
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke('manage-staff', {
+        body: { action: 'list' },
+      });
+
+      if (!fnErr && fnData?.success && Array.isArray(fnData.profiles)) {
+        return fnData.profiles;
+      }
+
       const { data, error } = await supabase
         .from('profiles')
         .select('*')
@@ -1609,49 +1617,51 @@ export async function createStaffAccount(account: {
 }): Promise<{ success: boolean; message?: string; profile?: Profile }> {
   if (isSupabaseConfigured()) {
     try {
-      const { data, error } = await supabase.auth.signUp({
-        email: account.email,
-        password: account.password || 'TemporaryPassword123!',
-        options: {
-          data: {
-            full_name: account.fullName,
-            role: account.role,
-          },
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke('manage-staff', {
+        body: {
+          action: 'create',
+          fullName: account.fullName,
+          email: account.email,
+          password: account.password || 'TemporaryPassword123!',
+          role: account.role,
         },
       });
 
-      if (error) {
-        return { success: false, message: error.message };
+      if (fnErr) {
+        return { success: false, message: fnErr.message || 'Failed to invoke staff management service.' };
       }
 
-      if (data.user) {
-        await supabase.from('profiles').upsert({
-          id: data.user.id,
-          full_name: account.fullName,
-          role: account.role,
-        });
+      if (fnData?.error) {
+        return { success: false, message: fnData.error };
+      }
+
+      if (fnData?.success && fnData?.profile) {
+        return {
+          success: true,
+          message: fnData.message || 'Staff account created successfully.',
+          profile: fnData.profile,
+        };
       }
     } catch (e: any) {
-      return { success: false, message: e.message };
+      return { success: false, message: e.message || 'Failed to create staff account.' };
     }
   }
 
   return {
-    success: true,
-    message: 'Staff account created successfully.',
-    profile: {
-      id: crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 9),
-      full_name: account.fullName,
-      role: account.role,
-      email: account.email,
-      created_at: new Date().toISOString(),
-    },
+    success: false,
+    message: 'Supabase is not configured.',
   };
 }
 
 export async function deleteStaffAccount(id: string): Promise<boolean> {
   if (isSupabaseConfigured()) {
     try {
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke('manage-staff', {
+        body: { action: 'delete', userId: id },
+      });
+      if (!fnErr && fnData?.success) {
+        return true;
+      }
       await supabase.from('profiles').delete().eq('id', id);
     } catch {}
   }
