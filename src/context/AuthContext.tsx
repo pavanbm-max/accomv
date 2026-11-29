@@ -9,7 +9,7 @@ interface AuthContextType {
   loading: boolean;
   isAdmin: boolean;
   isStaff: boolean;
-  signIn: (email: string, pass: string) => Promise<{ error?: string }>;
+  signIn: (email: string, pass: string) => Promise<{ error?: string; role?: UserRole }>;
   signOut: () => Promise<void>;
 }
 
@@ -29,7 +29,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchProfile = async (userId: string) => {
+  const fetchProfile = async (userId: string): Promise<Profile | null> => {
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -39,12 +39,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (!error && data) {
         setProfile(data);
+        return data;
       } else {
         setProfile(null);
+        return null;
       }
     } catch (e) {
       console.error('Error fetching profile from database:', e);
       setProfile(null);
+      return null;
     }
   };
 
@@ -84,7 +87,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data.user) {
-        await fetchProfile(data.user.id);
+        const prof = await fetchProfile(data.user.id);
+        return { role: prof?.role };
       }
       return {};
     } catch (err: any) {

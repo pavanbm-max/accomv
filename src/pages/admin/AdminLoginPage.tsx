@@ -23,7 +23,7 @@ export const AdminLoginPage: React.FC = () => {
         toastError(res.error);
       } else {
         toastSuccess('Signed in successfully.');
-        navigate('/admin');
+        navigate(res.role === 'volunteer' ? '/scan' : '/admin');
       }
     } finally {
       setIsSubmitting(false);

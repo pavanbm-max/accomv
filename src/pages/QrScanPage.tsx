@@ -340,8 +340,12 @@ export const QrScanPage: React.FC = () => {
     setAuthError(null);
     setAuthenticating(true);
     try {
-      await signIn(authEmail.trim(), authPassword);
-      toastSuccess('Authenticated for Scanning Desk.');
+      const res = await signIn(authEmail.trim(), authPassword);
+      if (res?.error) {
+        setAuthError(res.error);
+      } else {
+        toastSuccess('Authenticated for Scanning Desk.');
+      }
     } catch (err: any) {
       setAuthError(err.message || 'Invalid staff credentials.');
     } finally {

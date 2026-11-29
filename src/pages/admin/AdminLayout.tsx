@@ -60,8 +60,8 @@ export const AdminLayout: React.FC = () => {
     { label: 'Pre-Registrations', path: '/admin/registrations', icon: Users, adminOnly: false, badge: 0 },
     { label: 'Check-In / Out', path: '/admin/checkin-checkout', icon: UserCheck, adminOnly: false, badge: dueCheckoutCount },
     { label: 'Scanning Desk', path: '/scan', icon: QrCode, adminOnly: false, badge: 0 },
-    { label: 'Mail Outbox', path: '/admin/outbox', icon: Mail, adminOnly: false, badge: 0 },
-    { label: 'Announcements', path: '/admin/announcements', icon: Megaphone, adminOnly: false, badge: 0 },
+    { label: 'Mail Outbox', path: '/admin/outbox', icon: Mail, adminOnly: true, badge: 0 },
+    { label: 'Announcements', path: '/admin/announcements', icon: Megaphone, adminOnly: true, badge: 0 },
     { label: 'Staff Users', path: '/admin/users', icon: UserCog, adminOnly: true, badge: 0 },
     { label: 'Tariff Settings', path: '/admin/settings', icon: SettingsIcon, adminOnly: true, badge: 0 },
   ];

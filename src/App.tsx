@@ -1,25 +1,83 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, Component } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider } from './context/AuthContext';
 import { Navbar } from './components/Navbar';
 
+// Auto-retry lazy loader to prevent ChunkLoadError blank screens after Vercel deploys
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  factory: () => Promise<{ default: T }>
+): React.LazyExoticComponent<T> {
+  return lazy(async () => {
+    try {
+      return await factory();
+    } catch (err) {
+      const hasReloaded = sessionStorage.getItem('chunk_reload_attempted');
+      if (!hasReloaded) {
+        sessionStorage.setItem('chunk_reload_attempted', '1');
+        window.location.reload();
+      }
+      throw err;
+    }
+  });
+}
+
+class AppErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-dvh bg-[#020608] text-[#F0FDF9] flex items-center justify-center p-4">
+          <div className="max-w-md w-full p-6 rounded-2xl bg-[#061419] border border-[#00F5B8]/30 text-center space-y-4">
+            <h2 className="text-lg font-bold text-[#00F5B8]">Portal Update Available</h2>
+            <p className="text-xs text-[#9FB9C1]">
+              {this.state.message || 'A new version was deployed or a temporary error occurred.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem('chunk_reload_attempted');
+                window.location.reload();
+              }}
+              className="px-5 py-2.5 rounded-lg bg-[#00F5B8] text-[#021713] text-xs font-bold"
+            >
+              Reload Portal
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 // Lazy-loaded route components
-const RegisterPage = lazy(() => import('./pages/RegisterPage').then(m => ({ default: m.RegisterPage })));
-const ConfirmationPage = lazy(() => import('./pages/ConfirmationPage').then(m => ({ default: m.ConfirmationPage })));
-const QrScanPage = lazy(() => import('./pages/QrScanPage').then(m => ({ default: m.QrScanPage })));
+const RegisterPage = lazyWithRetry(() => import('./pages/RegisterPage').then(m => ({ default: m.RegisterPage })));
+const ConfirmationPage = lazyWithRetry(() => import('./pages/ConfirmationPage').then(m => ({ default: m.ConfirmationPage })));
+const QrScanPage = lazyWithRetry(() => import('./pages/QrScanPage').then(m => ({ default: m.QrScanPage })));
 
 // Admin Pages
-const AdminLayout = lazy(() => import('./pages/admin/AdminLayout').then(m => ({ default: m.AdminLayout })));
-const AdminLoginPage = lazy(() => import('./pages/admin/AdminLoginPage').then(m => ({ default: m.AdminLoginPage })));
-const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage').then(m => ({ default: m.AdminDashboardPage })));
-const AdminRegistrationsPage = lazy(() => import('./pages/admin/AdminRegistrationsPage').then(m => ({ default: m.AdminRegistrationsPage })));
-const AdminAnnouncementsPage = lazy(() => import('./pages/admin/AdminAnnouncementsPage').then(m => ({ default: m.AdminAnnouncementsPage })));
-const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage').then(m => ({ default: m.AdminUsersPage })));
-const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage').then(m => ({ default: m.AdminSettingsPage })));
-const AdminCheckInOutPage = lazy(() => import('./pages/admin/AdminCheckInOutPage').then(m => ({ default: m.AdminCheckInOutPage })));
-const AdminMailOutboxPage = lazy(() => import('./pages/admin/AdminMailOutboxPage').then(m => ({ default: m.AdminMailOutboxPage })));
+const AdminLayout = lazyWithRetry(() => import('./pages/admin/AdminLayout').then(m => ({ default: m.AdminLayout })));
+const AdminLoginPage = lazyWithRetry(() => import('./pages/admin/AdminLoginPage').then(m => ({ default: m.AdminLoginPage })));
+const AdminDashboardPage = lazyWithRetry(() => import('./pages/admin/AdminDashboardPage').then(m => ({ default: m.AdminDashboardPage })));
+const AdminRegistrationsPage = lazyWithRetry(() => import('./pages/admin/AdminRegistrationsPage').then(m => ({ default: m.AdminRegistrationsPage })));
+const AdminAnnouncementsPage = lazyWithRetry(() => import('./pages/admin/AdminAnnouncementsPage').then(m => ({ default: m.AdminAnnouncementsPage })));
+const AdminUsersPage = lazyWithRetry(() => import('./pages/admin/AdminUsersPage').then(m => ({ default: m.AdminUsersPage })));
+const AdminSettingsPage = lazyWithRetry(() => import('./pages/admin/AdminSettingsPage').then(m => ({ default: m.AdminSettingsPage })));
+const AdminCheckInOutPage = lazyWithRetry(() => import('./pages/admin/AdminCheckInOutPage').then(m => ({ default: m.AdminCheckInOutPage })));
+const AdminMailOutboxPage = lazyWithRetry(() => import('./pages/admin/AdminMailOutboxPage').then(m => ({ default: m.AdminMailOutboxPage })));
 
 const RouteLoadingFallback = () => (
   <div className="min-h-[60vh] flex items-center justify-center p-4">
@@ -32,7 +90,8 @@ const RouteLoadingFallback = () => (
 
 export const App: React.FC = () => {
   return (
-    <ThemeProvider>
+    <AppErrorBoundary>
+      <ThemeProvider>
       <ToastProvider>
         <AuthProvider>
           <BrowserRouter>
@@ -89,6 +148,7 @@ export const App: React.FC = () => {
         </AuthProvider>
       </ToastProvider>
     </ThemeProvider>
+    </AppErrorBoundary>
   );
 };
 
