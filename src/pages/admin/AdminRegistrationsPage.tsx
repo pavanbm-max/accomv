@@ -86,6 +86,7 @@ export const AdminRegistrationsPage: React.FC = () => {
   const [qrPassModalReg, setQrPassModalReg] = useState<PreRegistration | null>(null);
   const [qrPassMemberIdx, setQrPassMemberIdx] = useState(0);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [sendingRegId, setSendingRegId] = useState<string | null>(null);
 
   const handleProofsUpdatedInDrawer = (updatedProofs: any[]) => {
     if (!selectedReg) return;
@@ -142,6 +143,7 @@ export const AdminRegistrationsPage: React.FC = () => {
   // Dispatch QR Pass emails via SMTP
   const handleSendQrEmails = async (reg: PreRegistration) => {
     setIsSendingEmail(true);
+    setSendingRegId(reg.id);
     try {
       const res = await sendQrPassEmails(reg.id, reg.reference_id);
       if (res.smtpDelivered) {
@@ -149,10 +151,12 @@ export const AdminRegistrationsPage: React.FC = () => {
       } else {
         toastError(`QR Pass generated! SMTP note: ${res.message}`);
       }
+      loadData();
     } catch (err: any) {
       toastError(err?.message || 'Unable to trigger SMTP email dispatch.');
     } finally {
       setIsSendingEmail(false);
+      setSendingRegId(null);
     }
   };
 
@@ -532,6 +536,38 @@ export const AdminRegistrationsPage: React.FC = () => {
                     </button>
                   )}
                 </div>
+
+                {(currentStatus === 'Paid' || currentStatus === 'Confirmed') && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSendQrEmails(reg)}
+                      disabled={sendingRegId === reg.id}
+                      className="py-2 px-3 rounded-lg bg-[#00F5B8] text-[#021713] font-bold text-xs inline-flex items-center justify-center gap-1.5 hover:bg-[#5EE5BC] transition-colors disabled:opacity-50"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>
+                        {sendingRegId === reg.id
+                          ? 'Sending...'
+                          : reg.admin_followup?.email_logs?.some((l) => l.status === 'sent')
+                            ? 'Resend Mail + Pass'
+                            : 'Send Mail + Pass'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQrPassMemberIdx(0);
+                        setQrPassModalReg(reg);
+                      }}
+                      className="py-2 px-3 rounded-lg bg-[#040E12] border border-[#00F5B8]/35 text-[#00F5B8] font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>View Pass</span>
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })
@@ -680,6 +716,38 @@ export const AdminRegistrationsPage: React.FC = () => {
                             <option key={st} value={st}>{st}</option>
                           ))}
                         </select>
+                        {(currentStatus === 'Paid' || currentStatus === 'Confirmed') && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleSendQrEmails(reg)}
+                              disabled={sendingRegId === reg.id}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#00F5B8] text-[#021713] text-[10px] font-bold hover:bg-[#5EE5BC] transition-colors disabled:opacity-50"
+                              title="Send QR Pass via SMTP Email"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>
+                                {sendingRegId === reg.id
+                                  ? 'Sending...'
+                                  : reg.admin_followup?.email_logs?.some((l) => l.status === 'sent')
+                                    ? 'Resend Pass Mail'
+                                    : 'Send Mail + Pass'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQrPassMemberIdx(0);
+                                setQrPassModalReg(reg);
+                              }}
+                              className="inline-flex items-center gap-1 px-1.5 py-1 rounded bg-[#040E12] border border-[#00F5B8]/35 text-[#00F5B8] text-[10px] font-bold hover:bg-[#00F5B8]/15 transition-colors"
+                              title="View / Print QR Pass"
+                            >
+                              <QrCode className="w-3 h-3" />
+                              <span>Pass</span>
+                            </button>
+                          </div>
+                        )}
                         {(reg.admin_followup?.payment_proofs?.length || reg.payment_proofs?.length || reg.admin_followup?.payment_proof || reg.payment_proof) && (
                           <div className="mt-1">
                             <button
