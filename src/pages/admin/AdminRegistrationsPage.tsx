@@ -441,8 +441,105 @@ export const AdminRegistrationsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* REGISTRATIONS DATA TABLE */}
-      <div className="rounded-xl bg-[#061419]/80 backdrop-blur-xl border border-[#00F5B8]/20 shadow-[0_8px_32px_rgba(0,0,0,0.65)] overflow-hidden">
+      {/* MOBILE REGISTRATIONS CARD VIEW (< md) */}
+      <div className="space-y-3 md:hidden">
+        {loading ? (
+          <div className="p-10 rounded-xl bg-[#061419]/80 border border-[#00F5B8]/20 text-center text-xs text-[#9FB9C1]">
+            Loading pre-registrations...
+          </div>
+        ) : registrations.length === 0 ? (
+          <div className="p-10 rounded-xl bg-[#061419]/80 border border-[#00F5B8]/20 text-center text-xs text-[#9FB9C1]">
+            No pre-registrations match your search and filter criteria.
+          </div>
+        ) : (
+          registrations.map((reg) => {
+            const currentStatus = reg.admin_followup?.followup_status || 'Pending Contact';
+            const proofCount = reg.admin_followup?.payment_proofs?.length || reg.payment_proofs?.length || (reg.admin_followup?.payment_proof ? 1 : 0);
+            const bQty = reg.meal_requirements?.breakfast_quantity || 0;
+            const lQty = reg.meal_requirements?.lunch_quantity || 0;
+            const dQty = reg.meal_requirements?.dinner_quantity || 0;
+
+            return (
+              <div
+                key={`mob_${reg.id}`}
+                className="p-4 rounded-xl bg-[#061419]/90 border border-[#00F5B8]/20 space-y-3 text-xs shadow-lg"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-mono font-bold text-[#00F5B8] text-sm">{reg.reference_id}</span>
+                    <div className="text-[10px] text-[#5A7E88]">{formatDate(reg.created_at)}</div>
+                  </div>
+                  <span className="font-mono font-bold text-base text-[#F0FDF9]">
+                    {formatINR(reg.total_estimated_amount)}
+                  </span>
+                </div>
+
+                <div>
+                  <div className="font-bold text-sm text-[#F0FDF9]">{reg.full_name}</div>
+                  <div className="font-mono text-[11px] text-[#9FB9C1]">+91 {reg.mobile}</div>
+                  <div className="text-[11px] text-[#9FB9C1] truncate">{reg.college}</div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="px-2 py-0.5 rounded bg-[#040E12] border border-[#00F5B8]/20 text-[#00F5B8]">
+                    {reg.accommodation_required
+                      ? `${reg.accommodation_participants || 1}p × ${reg.accommodation_days || 0}d`
+                      : 'No Stay'}
+                  </span>
+                  {(bQty > 0 || lQty > 0 || dQty > 0) && (
+                    <span className="px-2 py-0.5 rounded bg-[#040E12] border border-white/10 font-mono text-[#9FB9C1]">
+                      B:{bQty} L:{lQty} D:{dQty}
+                    </span>
+                  )}
+                  {proofCount > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-semibold">
+                      <FileCheck className="w-3 h-3" />
+                      {proofCount > 1 ? `${proofCount} Proofs` : 'Proof'}
+                    </span>
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-[#00F5B8]/15 flex items-center gap-2">
+                  <select
+                    value={currentStatus}
+                    onChange={(e) =>
+                      handleInlineStatusChange(reg, e.target.value as CoordinatorFollowupStatus)
+                    }
+                    className="flex-1 h-9 px-2.5 rounded-lg border border-[#00F5B8]/25 bg-[#040E12] text-xs font-semibold text-[#F0FDF9] focus:border-[#00F5B8] focus:outline-none"
+                  >
+                    {FOLLOWUP_STATUS_OPTIONS.map((st) => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDrawer(reg)}
+                    className="h-9 px-3 rounded-lg bg-[#040E12] border border-[#00F5B8]/30 text-[#00F5B8] font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Manage</span>
+                  </button>
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setRegToDelete(reg)}
+                      className="h-9 px-2.5 rounded-lg bg-[#040E12] border border-red-500/25 text-red-400"
+                      title="Delete record"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* DESKTOP REGISTRATIONS DATA TABLE (md+) */}
+      <div className="hidden md:block rounded-xl bg-[#061419]/80 backdrop-blur-xl border border-[#00F5B8]/20 shadow-[0_8px_32px_rgba(0,0,0,0.65)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>

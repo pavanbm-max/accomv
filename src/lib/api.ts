@@ -14,24 +14,37 @@ import type {
   SystemSettings,
   PaymentProof,
   CheckInRecord,
+  EmailOutboxItem,
 } from '../types';
 import type { CompressedImageResult } from './imageCompressor';
 
 export const PAYMENT_PROOF_MARKER = '---PAYMENT_PROOF_DATA---';
 export const CHECKIN_MARKER = '---CHECKIN_DATA---';
+export const EMAIL_OUTBOX_MARKER = '---EMAIL_OUTBOX_DATA---';
 
 export function parsePaymentProofFromNotes(rawNotes: string | null | undefined): {
   userNotes: string;
   paymentProof?: PaymentProof;
   paymentProofs?: PaymentProof[];
   checkIns?: Record<string, CheckInRecord>;
+  emailLogs?: EmailOutboxItem[];
 } {
   if (!rawNotes) return { userNotes: '' };
 
   let remaining = rawNotes;
+  let emailLogs: EmailOutboxItem[] | undefined;
   let checkIns: Record<string, CheckInRecord> | undefined;
   let paymentProof: PaymentProof | undefined;
   let paymentProofs: PaymentProof[] | undefined;
+
+  if (remaining.includes(EMAIL_OUTBOX_MARKER)) {
+    const parts = remaining.split(EMAIL_OUTBOX_MARKER);
+    remaining = (parts[0] || '').trim();
+    try {
+      const parsed = JSON.parse(parts[1].trim());
+      if (Array.isArray(parsed)) emailLogs = parsed;
+    } catch {}
+  }
 
   if (remaining.includes(CHECKIN_MARKER)) {
     const parts = remaining.split(CHECKIN_MARKER);
@@ -60,13 +73,14 @@ export function parsePaymentProofFromNotes(rawNotes: string | null | undefined):
     }
   }
 
-  return { userNotes: remaining.trim(), paymentProof, paymentProofs, checkIns };
+  return { userNotes: remaining.trim(), paymentProof, paymentProofs, checkIns, emailLogs };
 }
 
 export function serializePaymentProofNotes(
   userNotes: string,
   proofOrProofs?: PaymentProof | PaymentProof[] | null,
-  checkIns?: Record<string, CheckInRecord> | null
+  checkIns?: Record<string, CheckInRecord> | null,
+  emailLogs?: EmailOutboxItem[] | null
 ): string {
   let result = (userNotes || '').trim();
   if (Array.isArray(proofOrProofs)) {
@@ -78,6 +92,9 @@ export function serializePaymentProofNotes(
   }
   if (checkIns && Object.keys(checkIns).length > 0) {
     result = `${result}\n\n${CHECKIN_MARKER}\n${JSON.stringify(checkIns)}`;
+  }
+  if (emailLogs && emailLogs.length > 0) {
+    result = `${result}\n\n${EMAIL_OUTBOX_MARKER}\n${JSON.stringify(emailLogs)}`;
   }
   return result.trim();
 }
@@ -381,7 +398,7 @@ export async function getPreRegistration(referenceId: string): Promise<PreRegist
 
       if (!rpcError && rpcData && rpcData.registration) {
         const rawFollowup = rpcData.followup;
-        const { userNotes, paymentProof, paymentProofs, checkIns } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
+        const { userNotes, paymentProof, paymentProofs, checkIns, emailLogs } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
         const mappedStatus = rpcData.registration.registration_status === 'paid' ? 'Paid' : rawFollowup?.followup_status;
         return {
           ...rpcData.registration,
@@ -394,6 +411,7 @@ export async function getPreRegistration(referenceId: string): Promise<PreRegist
                 payment_proof: paymentProof,
                 payment_proofs: paymentProofs,
                 check_ins: checkIns,
+                email_logs: emailLogs,
               }
             : undefined,
           payment_proof: paymentProof,
@@ -416,7 +434,7 @@ export async function getPreRegistration(referenceId: string): Promise<PreRegist
         const rawFollowup = Array.isArray(data.admin_followups) && data.admin_followups.length > 0
           ? data.admin_followups[0]
           : data.admin_followups;
-        const { userNotes, paymentProof, paymentProofs, checkIns } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
+        const { userNotes, paymentProof, paymentProofs, checkIns, emailLogs } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
         const mappedStatus = data.registration_status === 'paid' ? 'Paid' : rawFollowup?.followup_status;
 
         return {
@@ -432,6 +450,7 @@ export async function getPreRegistration(referenceId: string): Promise<PreRegist
                 payment_proof: paymentProof,
                 payment_proofs: paymentProofs,
                 check_ins: checkIns,
+                email_logs: emailLogs,
               }
             : undefined,
           payment_proof: paymentProof,
@@ -569,7 +588,7 @@ export async function getPreRegistrations(params?: {
           const rawFollowup = Array.isArray(d.admin_followups) && d.admin_followups.length > 0
             ? d.admin_followups[0]
             : d.admin_followups;
-          const { userNotes, paymentProof, paymentProofs, checkIns } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
+          const { userNotes, paymentProof, paymentProofs, checkIns, emailLogs } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
           const mappedStatus = d.registration_status === 'paid' ? 'Paid' : rawFollowup?.followup_status;
 
           const followup = rawFollowup
@@ -580,6 +599,7 @@ export async function getPreRegistrations(params?: {
                 payment_proof: paymentProof,
                 payment_proofs: paymentProofs,
                 check_ins: checkIns,
+                email_logs: emailLogs,
               }
             : undefined;
 
@@ -634,9 +654,10 @@ export async function updateCoordinatorFollowup(
   followupStatus: CoordinatorFollowupStatus,
   coordinatorNotes?: string | null,
   paymentProofOrProofs?: PaymentProof | PaymentProof[] | null,
-  checkIns?: Record<string, CheckInRecord> | null
+  checkIns?: Record<string, CheckInRecord> | null,
+  emailLogs?: EmailOutboxItem[] | null
 ): Promise<{ success: boolean; updatedStatus: CoordinatorFollowupStatus; paymentProof?: PaymentProof; paymentProofs?: PaymentProof[] }> {
-  // Preserve existing paymentProofs & checkIns if not explicitly passed
+  // Preserve existing paymentProofs, checkIns & emailLogs if not explicitly passed
   let proofsToSave: PaymentProof[] | null | undefined =
     paymentProofOrProofs === undefined
       ? undefined
@@ -646,8 +667,9 @@ export async function updateCoordinatorFollowup(
           ? paymentProofOrProofs
           : [paymentProofOrProofs];
   let checkInsToSave: Record<string, CheckInRecord> | null | undefined = checkIns;
+  let emailLogsToSave: EmailOutboxItem[] | null | undefined = emailLogs;
 
-  if (isSupabaseConfigured() && (proofsToSave === undefined || checkInsToSave === undefined)) {
+  if (isSupabaseConfigured() && (proofsToSave === undefined || checkInsToSave === undefined || emailLogsToSave === undefined)) {
     try {
       const { data: existingRow } = await supabase
         .from('admin_followups')
@@ -659,11 +681,12 @@ export async function updateCoordinatorFollowup(
         const parsed = parsePaymentProofFromNotes(existingRow.coordinator_notes);
         if (proofsToSave === undefined) proofsToSave = parsed.paymentProofs || null;
         if (checkInsToSave === undefined) checkInsToSave = parsed.checkIns || null;
+        if (emailLogsToSave === undefined) emailLogsToSave = parsed.emailLogs || null;
       }
     } catch {}
   }
 
-  if (proofsToSave === undefined || checkInsToSave === undefined) {
+  if (proofsToSave === undefined || checkInsToSave === undefined || emailLogsToSave === undefined) {
     const locals = getLocalRegistrations();
     const existing = locals.find((r) => r.id === registrationId);
     if (proofsToSave === undefined) {
@@ -673,9 +696,10 @@ export async function updateCoordinatorFollowup(
         (existing?.admin_followup?.payment_proof ? [existing.admin_followup.payment_proof] : null);
     }
     if (checkInsToSave === undefined) checkInsToSave = existing?.admin_followup?.check_ins || null;
+    if (emailLogsToSave === undefined) emailLogsToSave = existing?.admin_followup?.email_logs || null;
   }
 
-  const serializedNotes = serializePaymentProofNotes(coordinatorNotes || '', proofsToSave, checkInsToSave);
+  const serializedNotes = serializePaymentProofNotes(coordinatorNotes || '', proofsToSave, checkInsToSave, emailLogsToSave);
   // Map 'Paid' -> 'Confirmed' for DB CHECK constraint while setting registration_status = 'paid'
   const dbFollowupStatus = followupStatus === 'Paid' ? 'Confirmed' : followupStatus;
   const dbRegStatus = followupStatus === 'Paid' ? 'paid' : 'pre_registered';
@@ -738,6 +762,7 @@ export async function updateCoordinatorFollowup(
       payment_proof: proofsToSave?.[0] || undefined,
       payment_proofs: proofsToSave || undefined,
       check_ins: checkInsToSave || undefined,
+      email_logs: emailLogsToSave || undefined,
       updated_at: new Date().toISOString(),
     };
     locals[index].payment_proof = proofsToSave?.[0] || undefined;
@@ -755,6 +780,7 @@ export async function updateCoordinatorFollowup(
 
 /**
  * Triggers SMTP email dispatch of QR Passes to participant (and all team members)
+ * and persists delivery status into the Mail Outbox logs.
  */
 export async function sendQrPassEmails(
   registrationId: string,
@@ -767,12 +793,58 @@ export async function sendQrPassEmails(
   results?: Array<{ name: string; to: string; success: boolean; error?: string; role: string }>;
   message: string;
 }> {
+  const now = new Date().toISOString();
+  let regSnapshot: PreRegistration | null = null;
+  try {
+    regSnapshot = await getPreRegistration(referenceId);
+  } catch {}
+
+  const persistOutboxLogs = async (
+    items: Array<{ name: string; to: string; success: boolean; error?: string; role: string }>
+  ) => {
+    if (!regSnapshot) return;
+    const existingLogs = regSnapshot.admin_followup?.email_logs || [];
+    const newLogs: EmailOutboxItem[] = items.map((item, idx) => ({
+      id: `${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      registration_id: registrationId,
+      reference_id: referenceId,
+      participant_name: item.name,
+      role: item.role,
+      to_email: item.to,
+      subject: `[Ignitron 2K26] Accommodation QR Pass - Ref: ${referenceId}`,
+      status: item.success ? 'sent' : 'failed',
+      error: item.error,
+      sent_at: now,
+    }));
+
+    const mergedLogs = [...newLogs, ...existingLogs].slice(0, 25);
+    await updateCoordinatorFollowup(
+      registrationId,
+      regSnapshot.admin_followup?.followup_status || 'Paid',
+      regSnapshot.admin_followup?.coordinator_notes || '',
+      undefined,
+      undefined,
+      mergedLogs
+    );
+  };
+
   try {
     const { data, error } = await supabase.functions.invoke('send-confirmation', {
       body: { registrationId, referenceId, sendToTeam: true },
     });
 
     if (error) {
+      if (regSnapshot) {
+        await persistOutboxLogs([
+          {
+            name: regSnapshot.full_name,
+            to: regSnapshot.email,
+            success: false,
+            error: error.message || 'Edge Function invocation failed',
+            role: regSnapshot.is_team ? 'Team Lead' : 'Participant',
+          },
+        ]);
+      }
       return {
         success: false,
         smtpDelivered: false,
@@ -782,15 +854,32 @@ export async function sendQrPassEmails(
       };
     }
 
+    const results: Array<{ name: string; to: string; success: boolean; error?: string; role: string }> =
+      Array.isArray(data?.results) ? data.results : [];
+    if (results.length > 0) {
+      await persistOutboxLogs(results);
+    }
+
     return {
       success: Boolean(data?.success),
       smtpDelivered: Boolean(data?.smtpDelivered),
       totalSent: Number(data?.totalSent || 0),
       totalRecipients: Number(data?.totalRecipients || 1),
-      results: data?.results,
+      results,
       message: data?.message || 'QR Pass dispatch completed.',
     };
   } catch (err: any) {
+    if (regSnapshot) {
+      await persistOutboxLogs([
+        {
+          name: regSnapshot.full_name,
+          to: regSnapshot.email,
+          success: false,
+          error: err?.message || 'Unable to reach SMTP service',
+          role: regSnapshot.is_team ? 'Team Lead' : 'Participant',
+        },
+      ]);
+    }
     return {
       success: false,
       smtpDelivered: false,
@@ -890,6 +979,148 @@ export async function performStaffCheckIn(
     registration: updatedReg,
     message: `Successfully checked in ${targetName}!`,
   };
+}
+
+/**
+ * Staff/Admin check-out for a checked-in participant (individual or team member)
+ */
+export async function performStaffCheckOut(
+  referenceId: string,
+  memberIndex: number,
+  staffUserId: string,
+  staffName: string
+): Promise<{
+  success: boolean;
+  checkedOutAt: string;
+  targetName: string;
+  registration: PreRegistration;
+  message: string;
+}> {
+  const reg = await getPreRegistration(referenceId);
+  const status = reg.admin_followup?.followup_status || 'Pending Contact';
+
+  const memberKey = memberIndex > 0 ? `member_${memberIndex}` : 'lead';
+  let targetName = reg.full_name;
+  if (memberIndex > 0 && Array.isArray(reg.team_members)) {
+    const tm = reg.team_members[memberIndex - 1];
+    if (tm?.fullName) targetName = tm.fullName;
+  }
+
+  const existingCheckIns = reg.admin_followup?.check_ins || {};
+  const existingRecord = existingCheckIns[memberKey];
+
+  if (!existingRecord) {
+    throw new Error(`${targetName} has not checked in yet.`);
+  }
+  if (existingRecord.checked_out_at) {
+    throw new Error(`${targetName} already checked out at ${new Date(existingRecord.checked_out_at).toLocaleString('en-IN')}.`);
+  }
+
+  const now = new Date().toISOString();
+  const updatedCheckIns: Record<string, CheckInRecord> = {
+    ...existingCheckIns,
+    [memberKey]: {
+      ...existingRecord,
+      checked_out_at: now,
+      checked_out_by: staffUserId,
+      checked_out_by_name: staffName,
+    },
+  };
+
+  await updateCoordinatorFollowup(
+    reg.id,
+    status,
+    reg.admin_followup?.coordinator_notes || '',
+    undefined,
+    updatedCheckIns
+  );
+
+  const updatedReg: PreRegistration = {
+    ...reg,
+    admin_followup: {
+      ...reg.admin_followup,
+      registration_id: reg.id,
+      followup_status: status,
+      check_ins: updatedCheckIns,
+    },
+  };
+
+  return {
+    success: true,
+    checkedOutAt: now,
+    targetName,
+    registration: updatedReg,
+    message: `Successfully checked out ${targetName}!`,
+  };
+}
+
+export interface DueCheckoutAlert {
+  registrationId: string;
+  referenceId: string;
+  memberIndex: number;
+  memberKey: string;
+  participantName: string;
+  mobile: string;
+  college: string;
+  checkOutDate: string;
+  isOverdue: boolean;
+  checkedInAt: string;
+}
+
+/**
+ * Returns checked-in participants whose check-out date is today or overdue
+ */
+export function getDueCheckoutAlerts(registrations: PreRegistration[]): DueCheckoutAlert[] {
+  const todayStr = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+  const alerts: DueCheckoutAlert[] = [];
+
+  for (const reg of registrations) {
+    const checkIns = reg.admin_followup?.check_ins;
+    if (!checkIns) continue;
+
+    const checkOutDate = reg.check_out_date || '';
+    if (!checkOutDate || checkOutDate > todayStr) continue;
+
+    const isOverdue = checkOutDate < todayStr;
+
+    Object.entries(checkIns).forEach(([memberKey, rec]) => {
+      if (rec && rec.checked_in_at && !rec.checked_out_at) {
+        const memberIndex = memberKey === 'lead' ? 0 : parseInt(memberKey.replace('member_', ''), 10) || 0;
+        const tm = memberIndex > 0 && reg.team_members ? reg.team_members[memberIndex - 1] : null;
+        alerts.push({
+          registrationId: reg.id,
+          referenceId: reg.reference_id,
+          memberIndex,
+          memberKey,
+          participantName: rec.member_name || (tm ? tm.fullName : reg.full_name),
+          mobile: tm ? tm.mobile : reg.mobile,
+          college: reg.college,
+          checkOutDate,
+          isOverdue,
+          checkedInAt: rec.checked_in_at,
+        });
+      }
+    });
+  }
+
+  return alerts.sort((a, b) => a.checkOutDate.localeCompare(b.checkOutDate));
+}
+
+/**
+ * Aggregates all email outbox logs across all registrations, newest first
+ */
+export async function getMailOutboxItems(): Promise<EmailOutboxItem[]> {
+  const regs = await getPreRegistrations();
+  const items: EmailOutboxItem[] = [];
+
+  for (const reg of regs) {
+    const logs = reg.admin_followup?.email_logs;
+    if (Array.isArray(logs)) {
+      items.push(...logs);
+    }
+  }
+
+  return items.sort((a, b) => new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime());
 }
 
 /**

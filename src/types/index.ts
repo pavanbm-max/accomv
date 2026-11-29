@@ -55,6 +55,22 @@ export interface CheckInRecord {
   checked_in_at: string;
   checked_in_by: string;
   checked_in_by_name?: string;
+  checked_out_at?: string;
+  checked_out_by?: string;
+  checked_out_by_name?: string;
+}
+
+export interface EmailOutboxItem {
+  id: string;
+  registration_id: string;
+  reference_id: string;
+  participant_name: string;
+  role: string;
+  to_email: string;
+  subject: string;
+  status: 'sent' | 'failed';
+  error?: string;
+  sent_at: string;
 }
 
 export interface AdminFollowup {
@@ -65,6 +81,7 @@ export interface AdminFollowup {
   payment_proof?: PaymentProof;
   payment_proofs?: PaymentProof[];
   check_ins?: Record<string, CheckInRecord>;
+  email_logs?: EmailOutboxItem[];
   email_dispatched_at?: string;
   updated_at?: string;
 }

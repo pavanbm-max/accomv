@@ -18,6 +18,8 @@ const AdminRegistrationsPage = lazy(() => import('./pages/admin/AdminRegistratio
 const AdminAnnouncementsPage = lazy(() => import('./pages/admin/AdminAnnouncementsPage').then(m => ({ default: m.AdminAnnouncementsPage })));
 const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage').then(m => ({ default: m.AdminUsersPage })));
 const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage').then(m => ({ default: m.AdminSettingsPage })));
+const AdminCheckInOutPage = lazy(() => import('./pages/admin/AdminCheckInOutPage').then(m => ({ default: m.AdminCheckInOutPage })));
+const AdminMailOutboxPage = lazy(() => import('./pages/admin/AdminMailOutboxPage').then(m => ({ default: m.AdminMailOutboxPage })));
 
 const RouteLoadingFallback = () => (
   <div className="min-h-[60vh] flex items-center justify-center p-4">
@@ -48,7 +50,7 @@ export const App: React.FC = () => {
               <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(0,245,184,0.08),transparent_70%)]" />
             </div>
 
-            <div className="relative z-10 min-h-screen flex flex-col text-[#F0FDF9] font-sans antialiased selection:bg-[#00F5B8]/25 selection:text-[#00F5B8]">
+            <div className="relative z-10 min-h-dvh flex flex-col text-[#F0FDF9] font-sans antialiased selection:bg-[#00F5B8]/25 selection:text-[#00F5B8] overflow-x-hidden">
               <Navbar />
               <div className="flex-1">
                 <Suspense fallback={<RouteLoadingFallback />}>
@@ -71,6 +73,8 @@ export const App: React.FC = () => {
                     <Route path="/admin" element={<AdminLayout />}>
                       <Route index element={<AdminDashboardPage />} />
                       <Route path="registrations" element={<AdminRegistrationsPage />} />
+                      <Route path="checkin-checkout" element={<AdminCheckInOutPage />} />
+                      <Route path="outbox" element={<AdminMailOutboxPage />} />
                       <Route path="announcements" element={<AdminAnnouncementsPage />} />
                       <Route path="users" element={<AdminUsersPage />} />
                       <Route path="settings" element={<AdminSettingsPage />} />

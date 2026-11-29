@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Outlet, Link, useLocation, Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { LogoPlaceholder } from '../../components/LogoPlaceholder';
+import { getPreRegistrations, getDueCheckoutAlerts } from '../../lib/api';
 import { 
   LayoutDashboard, 
   Users, 
@@ -12,17 +13,36 @@ import {
   Menu, 
   X,
   ArrowLeft,
-  QrCode
+  QrCode,
+  UserCheck,
+  Mail,
+  BellRing
 } from 'lucide-react';
 
 export const AdminLayout: React.FC = () => {
   const location = useLocation();
   const { profile, isAdmin, isStaff, loading, signOut } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [dueCheckoutCount, setDueCheckoutCount] = useState(0);
+
+  useEffect(() => {
+    if (!isStaff) return;
+    let active = true;
+    getPreRegistrations()
+      .then((regs) => {
+        if (!active) return;
+        const alerts = getDueCheckoutAlerts(regs);
+        setDueCheckoutCount(alerts.length);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isStaff, location.pathname]);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-transparent flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-transparent flex items-center justify-center p-4">
         <div className="flex flex-col items-center gap-3 text-sm text-[#9FB9C1]">
           <div className="w-8 h-8 rounded-full border-2 border-[#00F5B8] border-t-transparent animate-spin" />
           <span>Restoring coordinator session...</span>
@@ -36,28 +56,44 @@ export const AdminLayout: React.FC = () => {
   }
 
   const navItems = [
-    { label: 'Dashboard', path: '/admin', icon: LayoutDashboard, adminOnly: false },
-    { label: 'Pre-Registrations', path: '/admin/registrations', icon: Users, adminOnly: false },
-    { label: 'Scanning Desk', path: '/scan', icon: QrCode, adminOnly: false },
-    { label: 'Announcements', path: '/admin/announcements', icon: Megaphone, adminOnly: false },
-    { label: 'Staff Users', path: '/admin/users', icon: UserCog, adminOnly: true },
-    { label: 'Tariff Settings', path: '/admin/settings', icon: SettingsIcon, adminOnly: true },
+    { label: 'Dashboard', path: '/admin', icon: LayoutDashboard, adminOnly: false, badge: 0 },
+    { label: 'Pre-Registrations', path: '/admin/registrations', icon: Users, adminOnly: false, badge: 0 },
+    { label: 'Check-In / Out', path: '/admin/checkin-checkout', icon: UserCheck, adminOnly: false, badge: dueCheckoutCount },
+    { label: 'Scanning Desk', path: '/scan', icon: QrCode, adminOnly: false, badge: 0 },
+    { label: 'Mail Outbox', path: '/admin/outbox', icon: Mail, adminOnly: false, badge: 0 },
+    { label: 'Announcements', path: '/admin/announcements', icon: Megaphone, adminOnly: false, badge: 0 },
+    { label: 'Staff Users', path: '/admin/users', icon: UserCog, adminOnly: true, badge: 0 },
+    { label: 'Tariff Settings', path: '/admin/settings', icon: SettingsIcon, adminOnly: true, badge: 0 },
   ];
 
   const visibleNavItems = navItems.filter((item) => !item.adminOnly || isAdmin);
 
   return (
-    <div className="min-h-screen bg-transparent flex flex-col md:flex-row transition-colors text-[#F0FDF9]">
+    <div className="min-h-dvh bg-transparent flex flex-col md:flex-row transition-colors text-[#F0FDF9]">
       {/* Mobile top bar */}
-      <div className="md:hidden flex items-center justify-between p-4 bg-[#03090C]/85 backdrop-blur-xl border-b border-[#00F5B8]/15">
+      <div className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-[#03090C]/90 backdrop-blur-xl border-b border-[#00F5B8]/15">
         <LogoPlaceholder size="sm" showBadge={true} />
-        <button
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="p-2 rounded-md text-[#9FB9C1] hover:bg-[#061419] hover:text-[#F0FDF9]"
-          aria-label="Toggle menu"
-        >
-          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
+        <div className="flex items-center gap-2">
+          {dueCheckoutCount > 0 && (
+            <Link
+              to="/admin/checkin-checkout?filter=due_checkout"
+              className="relative p-2 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300"
+              title={`${dueCheckoutCount} participant(s) due for check-out`}
+            >
+              <BellRing className="w-4 h-4 animate-pulse" />
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-[#021713] text-[10px] font-bold flex items-center justify-center tabular-nums">
+                {dueCheckoutCount}
+              </span>
+            </Link>
+          )}
+          <button
+            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            className="p-2 rounded-md text-[#9FB9C1] hover:bg-[#061419] hover:text-[#F0FDF9]"
+            aria-label="Toggle menu"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
       </div>
 
       {/* Mobile Backdrop Overlay */}
@@ -103,7 +139,12 @@ export const AdminLayout: React.FC = () => {
                   }`}
                 >
                   <Icon className={`w-4 h-4 ${isActive ? 'text-[#00F5B8]' : 'text-[#5A7E88]'}`} />
-                  <span>{item.label}</span>
+                  <span className="flex-1">{item.label}</span>
+                  {item.badge > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-[#021713] text-[10px] font-bold tabular-nums">
+                      {item.badge}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -131,7 +172,23 @@ export const AdminLayout: React.FC = () => {
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+      <main className="flex-1 p-3.5 sm:p-6 lg:p-8 overflow-y-auto space-y-4">
+        {dueCheckoutCount > 0 && location.pathname !== '/admin/checkin-checkout' && (
+          <Link
+            to="/admin/checkin-checkout?filter=due_checkout"
+            className="max-w-7xl mx-auto flex items-center justify-between gap-3 p-3 sm:p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 hover:bg-amber-500/20 transition-colors"
+          >
+            <div className="flex items-center gap-2.5 text-xs">
+              <BellRing className="w-4 h-4 text-amber-400 flex-shrink-0 animate-pulse" />
+              <span>
+                <strong className="text-amber-300">Check-Out Reminder:</strong> {dueCheckoutCount} checked-in participant(s) due for check-out today or overdue.
+              </span>
+            </div>
+            <span className="text-[11px] font-bold text-amber-300 whitespace-nowrap">
+              Review →
+            </span>
+          </Link>
+        )}
         <Outlet />
       </main>
     </div>
