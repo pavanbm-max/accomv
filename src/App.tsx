@@ -8,6 +8,7 @@ import { Navbar } from './components/Navbar';
 // Lazy-loaded route components
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then(m => ({ default: m.RegisterPage })));
 const ConfirmationPage = lazy(() => import('./pages/ConfirmationPage').then(m => ({ default: m.ConfirmationPage })));
+const QrScanPage = lazy(() => import('./pages/QrScanPage').then(m => ({ default: m.QrScanPage })));
 
 // Admin Pages
 const AdminLayout = lazy(() => import('./pages/admin/AdminLayout').then(m => ({ default: m.AdminLayout })));
@@ -58,7 +59,10 @@ export const App: React.FC = () => {
 
                     {/* Backwards compatibility redirects */}
                     <Route path="/checkout/:scanToken" element={<Navigate to="/" replace />} />
-                    <Route path="/scan" element={<Navigate to="/admin" replace />} />
+
+                    {/* Staff / Admin QR Scanning Desk */}
+                    <Route path="/scan" element={<QrScanPage />} />
+                    <Route path="/scan/:scanToken" element={<QrScanPage />} />
 
                     {/* Staff Authentication */}
                     <Route path="/admin/login" element={<AdminLoginPage />} />

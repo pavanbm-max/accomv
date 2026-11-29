@@ -4,11 +4,13 @@ import { Modal } from '../../components/Modal';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { PaymentProofUploader } from '../../components/PaymentProofUploader';
 import { PaymentProofLightbox } from '../../components/PaymentProofLightbox';
+import { PrintablePass } from '../../components/PrintablePass';
 import { formatINR, formatDate, formatDateTime } from '../../lib/formatters';
 import { 
   getPreRegistrations, 
   updateCoordinatorFollowup, 
-  deleteRegistration 
+  deleteRegistration,
+  sendQrPassEmails
 } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -34,7 +36,9 @@ import {
   AlertTriangle,
   FileCheck,
   FileImage,
-  Zap
+  Zap,
+  QrCode,
+  Send
 } from 'lucide-react';
 
 const EVENT_CATEGORIES = [
@@ -78,18 +82,27 @@ export const AdminRegistrationsPage: React.FC = () => {
   // Standalone Proof Lightbox
   const [previewProof, setPreviewProof] = useState<{ proof: any; refId: string } | null>(null);
 
-  const handleProofUpdatedInDrawer = (updatedProof?: any) => {
+  // QR Pass Modal & SMTP State
+  const [qrPassModalReg, setQrPassModalReg] = useState<PreRegistration | null>(null);
+  const [qrPassMemberIdx, setQrPassMemberIdx] = useState(0);
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
+
+  const handleProofsUpdatedInDrawer = (updatedProofs: any[]) => {
     if (!selectedReg) return;
+    const primaryProof = updatedProofs[0];
     const updated: PreRegistration = {
       ...selectedReg,
-      payment_proof: updatedProof,
+      payment_proof: primaryProof,
+      payment_proofs: updatedProofs,
       admin_followup: selectedReg.admin_followup ? {
         ...selectedReg.admin_followup,
-        payment_proof: updatedProof
+        payment_proof: primaryProof,
+        payment_proofs: updatedProofs,
       } : {
         registration_id: selectedReg.id,
         followup_status: drawerStatus,
-        payment_proof: updatedProof
+        payment_proof: primaryProof,
+        payment_proofs: updatedProofs,
       }
     };
     setSelectedReg(updated);
@@ -126,28 +139,47 @@ export const AdminRegistrationsPage: React.FC = () => {
     setIsDrawerOpen(true);
   };
 
+  // Dispatch QR Pass emails via SMTP
+  const handleSendQrEmails = async (reg: PreRegistration) => {
+    setIsSendingEmail(true);
+    try {
+      const res = await sendQrPassEmails(reg.id, reg.reference_id);
+      if (res.smtpDelivered) {
+        toastSuccess(res.message);
+      } else {
+        toastError(`QR Pass generated! SMTP note: ${res.message}`);
+      }
+    } catch (err: any) {
+      toastError(err?.message || 'Unable to trigger SMTP email dispatch.');
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
+
   // Quick update of status from table dropdown
   const handleInlineStatusChange = async (reg: PreRegistration, newStatus: CoordinatorFollowupStatus) => {
+    const prevStatus = reg.admin_followup?.followup_status || 'Pending Contact';
     try {
       await updateCoordinatorFollowup(reg.id, newStatus, reg.admin_followup?.coordinator_notes);
       toastSuccess(`Updated status for ${reg.reference_id} to "${newStatus}"`);
       // Update locally
-      setRegistrations((prev) =>
-        prev.map((r) =>
-          r.id === reg.id
-            ? {
-                ...r,
-                admin_followup: {
-                  ...r.admin_followup,
-                  registration_id: reg.id,
-                  followup_status: newStatus,
-                  coordinator_notes: r.admin_followup?.coordinator_notes,
-                  updated_at: new Date().toISOString(),
-                },
-              }
-            : r
-        )
-      );
+      const updatedReg: PreRegistration = {
+        ...reg,
+        registration_status: newStatus === 'Paid' ? 'paid' : reg.registration_status,
+        admin_followup: {
+          ...reg.admin_followup,
+          registration_id: reg.id,
+          followup_status: newStatus,
+          coordinator_notes: reg.admin_followup?.coordinator_notes,
+          updated_at: new Date().toISOString(),
+        },
+      };
+      setRegistrations((prev) => prev.map((r) => (r.id === reg.id ? updatedReg : r)));
+
+      // Trigger QR Pass generation & SMTP email dispatch when transitioning to Paid
+      if (newStatus === 'Paid' && prevStatus !== 'Paid') {
+        handleSendQrEmails(updatedReg);
+      }
     } catch (err: any) {
       toastError(err.message || 'Failed to update follow-up status.');
     }
@@ -156,10 +188,14 @@ export const AdminRegistrationsPage: React.FC = () => {
   // Save drawer changes
   const handleSaveDrawerFollowup = async () => {
     if (!selectedReg) return;
+    const prevStatus = selectedReg.admin_followup?.followup_status || 'Pending Contact';
     setIsSavingNotes(true);
     try {
       await updateCoordinatorFollowup(selectedReg.id, drawerStatus, drawerNotes);
       toastSuccess('Follow-up status & notes saved successfully.');
+      if (drawerStatus === 'Paid' && prevStatus !== 'Paid') {
+        await handleSendQrEmails(selectedReg);
+      }
       setIsDrawerOpen(false);
       loadData();
     } catch (err: any) {
@@ -230,7 +266,8 @@ export const AdminRegistrationsPage: React.FC = () => {
       const lQty = r.meal_requirements?.lunch_quantity || 0;
       const dQty = r.meal_requirements?.dinner_quantity || 0;
       const totalMeals = bQty + lQty + dQty;
-      const proof = r.admin_followup?.payment_proof || r.payment_proof;
+      const proofList = r.admin_followup?.payment_proofs || r.payment_proofs || (r.admin_followup?.payment_proof ? [r.admin_followup.payment_proof] : []);
+      const proofUrls = proofList.map((p) => p.url).join(' | ');
 
       return [
         r.reference_id,
@@ -260,8 +297,8 @@ export const AdminRegistrationsPage: React.FC = () => {
         r.meal_estimated_amount || 0,
         r.total_estimated_amount || 0,
         `"${r.admin_followup?.followup_status || 'Pending Contact'}"`,
-        proof ? 'UPLOADED' : 'NOT_UPLOADED',
-        `"${(proof?.url || '').replace(/"/g, '""')}"`,
+        proofList.length > 0 ? `UPLOADED (${proofList.length})` : 'NOT_UPLOADED',
+        `"${proofUrls.replace(/"/g, '""')}"`,
         `"${(r.admin_followup?.coordinator_notes || '').replace(/"/g, '""')}"`,
       ];
     });
@@ -546,19 +583,20 @@ export const AdminRegistrationsPage: React.FC = () => {
                             <option key={st} value={st}>{st}</option>
                           ))}
                         </select>
-                        {(reg.admin_followup?.payment_proof || reg.payment_proof) && (
+                        {(reg.admin_followup?.payment_proofs?.length || reg.payment_proofs?.length || reg.admin_followup?.payment_proof || reg.payment_proof) && (
                           <div className="mt-1">
                             <button
                               type="button"
-                              onClick={() => setPreviewProof({ 
-                                proof: (reg.admin_followup?.payment_proof || reg.payment_proof), 
-                                refId: reg.reference_id 
-                              })}
+                              onClick={() => handleOpenDrawer(reg)}
                               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25 transition-colors cursor-pointer"
-                              title="Click to view payment proof voucher"
+                              title="Click to view or add payment proofs"
                             >
                               <FileCheck className="w-3 h-3 text-emerald-400" />
-                              <span>Proof Attached</span>
+                              <span>
+                                {(reg.admin_followup?.payment_proofs?.length || reg.payment_proofs?.length || 1) > 1
+                                  ? `${reg.admin_followup?.payment_proofs?.length || reg.payment_proofs?.length} Proofs Attached`
+                                  : 'Proof Attached'}
+                              </span>
                             </button>
                           </div>
                         )}
@@ -681,6 +719,35 @@ export const AdminRegistrationsPage: React.FC = () => {
                 <Save className="w-3.5 h-3.5" />
                 <span>{isSavingNotes ? 'Saving...' : 'Save Follow-up Update'}</span>
               </button>
+
+              {/* QR Pass & SMTP Actions (visible when Paid or Confirmed) */}
+              {(selectedReg.admin_followup?.followup_status === 'Paid' ||
+                selectedReg.admin_followup?.followup_status === 'Confirmed' ||
+                drawerStatus === 'Paid') && (
+                <div className="pt-3 border-t border-[#00F5B8]/15 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQrPassMemberIdx(0);
+                      setQrPassModalReg(selectedReg);
+                    }}
+                    className="py-2 px-3 rounded-lg bg-[#040E12] border border-[#00F5B8]/35 text-[#00F5B8] text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-[#00F5B8]/15 transition-colors"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>View / Print QR Pass</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSendQrEmails(selectedReg)}
+                    disabled={isSendingEmail}
+                    className="py-2 px-3 rounded-lg bg-[#040E12] border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-500/15 transition-colors disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{isSendingEmail ? 'Sending SMTP...' : 'Send / Resend QR Email'}</span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Payment Proof & Verification Section */}
@@ -692,8 +759,9 @@ export const AdminRegistrationsPage: React.FC = () => {
                 registrationId={selectedReg.id}
                 referenceId={selectedReg.reference_id}
                 existingProof={selectedReg.admin_followup?.payment_proof || selectedReg.payment_proof}
+                existingProofs={selectedReg.admin_followup?.payment_proofs || selectedReg.payment_proofs}
                 isAdminMode={true}
-                onProofUpdated={handleProofUpdatedInDrawer}
+                onProofsUpdated={handleProofsUpdatedInDrawer}
               />
             </div>
 
@@ -871,6 +939,61 @@ export const AdminRegistrationsPage: React.FC = () => {
           proof={previewProof.proof}
           title={`Payment Proof - ${previewProof.refId}`}
         />
+      )}
+
+      {/* QR PASS VIEWER MODAL */}
+      {qrPassModalReg && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
+          <div className="relative w-full max-w-3xl bg-[#040E12] border border-[#00F5B8]/30 rounded-2xl p-5 sm:p-6 space-y-4 my-8">
+            <div className="flex items-center justify-between border-b border-[#00F5B8]/15 pb-3">
+              <div className="flex items-center gap-2 text-[#00F5B8] font-bold text-sm">
+                <QrCode className="w-4 h-4" />
+                <span>Official QR Accommodation Pass — {qrPassModalReg.reference_id}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrPassModalReg(null)}
+                className="p-1.5 rounded-lg bg-[#061419] text-[#9FB9C1] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {qrPassModalReg.is_team && qrPassModalReg.team_members && qrPassModalReg.team_members.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQrPassMemberIdx(0)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    qrPassMemberIdx === 0
+                      ? 'bg-[#00F5B8] text-[#021713]'
+                      : 'bg-[#061419] text-[#9FB9C1] border border-white/10'
+                  }`}
+                >
+                  1. {qrPassModalReg.full_name} (Lead)
+                </button>
+                {qrPassModalReg.team_members.map((tm, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setQrPassMemberIdx(idx + 1)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                      qrPassMemberIdx === idx + 1
+                        ? 'bg-[#00F5B8] text-[#021713]'
+                        : 'bg-[#061419] text-[#9FB9C1] border border-white/10'
+                    }`}
+                  >
+                    {idx + 2}. {tm.fullName}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="max-h-[70vh] overflow-y-auto rounded-xl">
+              <PrintablePass registration={qrPassModalReg} memberIndex={qrPassMemberIdx} />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

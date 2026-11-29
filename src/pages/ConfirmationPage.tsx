@@ -9,6 +9,8 @@ import { useToast } from '../context/ToastContext';
 import type { PreRegistration } from '../types';
 import { Skeleton } from '../components/Skeleton';
 import { PaymentProofUploader } from '../components/PaymentProofUploader';
+import { PrintablePass } from '../components/PrintablePass';
+import { QrCode } from 'lucide-react';
 import { 
   CheckCircle2, 
   Copy, 
@@ -36,6 +38,7 @@ export const ConfirmationPage: React.FC = () => {
   const [registration, setRegistration] = useState<PreRegistration | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [selectedPassMemberIdx, setSelectedPassMemberIdx] = useState(0);
 
   useEffect(() => {
     async function loadData() {
@@ -364,6 +367,61 @@ export const ConfirmationPage: React.FC = () => {
               </div>
             </div>
 
+            {/* OFFICIAL QR ACCOMMODATION PASS (Generated once status is Paid) */}
+            {(registration.admin_followup?.followup_status === 'Paid' ||
+              registration.admin_followup?.followup_status === 'Confirmed') && (
+              <div className="pt-6 border-t border-[#00F5B8]/25 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 print:hidden">
+                  <div className="flex items-center gap-2">
+                    <QrCode className="w-5 h-5 text-[#00F5B8]" />
+                    <h3 className="text-sm font-bold uppercase tracking-wider text-[#00F5B8]">
+                      Official Accommodation QR Pass
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handlePrint}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#00F5B8] text-[#021713] text-xs font-bold hover:bg-[#5EE5BC] transition-colors"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print A4 QR Pass</span>
+                  </button>
+                </div>
+
+                {registration.is_team && registration.team_members && registration.team_members.length > 0 && (
+                  <div className="flex flex-wrap gap-2 print:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPassMemberIdx(0)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                        selectedPassMemberIdx === 0
+                          ? 'bg-[#00F5B8] text-[#021713]'
+                          : 'bg-[#040E12] text-[#9FB9C1] border border-[#00F5B8]/20'
+                      }`}
+                    >
+                      1. {registration.full_name} (Lead)
+                    </button>
+                    {registration.team_members.map((tm, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setSelectedPassMemberIdx(idx + 1)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                          selectedPassMemberIdx === idx + 1
+                            ? 'bg-[#00F5B8] text-[#021713]'
+                            : 'bg-[#040E12] text-[#9FB9C1] border border-[#00F5B8]/20'
+                        }`}
+                      >
+                        {idx + 2}. {tm.fullName}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <PrintablePass registration={registration} memberIndex={selectedPassMemberIdx} />
+              </div>
+            )}
+
             {/* PAYMENT PROOF UPLOAD SECTION */}
             <div className="pt-6 border-t border-[#00F5B8]/15 space-y-3 print:hidden">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
@@ -382,13 +440,17 @@ export const ConfirmationPage: React.FC = () => {
                 registrationId={registration.id}
                 referenceId={registration.reference_id}
                 existingProof={registration.admin_followup?.payment_proof || registration.payment_proof}
-                onProofUpdated={(updatedProof) => {
+                existingProofs={registration.admin_followup?.payment_proofs || registration.payment_proofs}
+                onProofsUpdated={(updatedProofs) => {
+                  const primary = updatedProofs[0];
                   setRegistration((prev) => prev ? {
                     ...prev,
-                    payment_proof: updatedProof,
+                    payment_proof: primary,
+                    payment_proofs: updatedProofs,
                     admin_followup: prev.admin_followup ? {
                       ...prev.admin_followup,
-                      payment_proof: updatedProof
+                      payment_proof: primary,
+                      payment_proofs: updatedProofs,
                     } : undefined
                   } : prev);
                 }}

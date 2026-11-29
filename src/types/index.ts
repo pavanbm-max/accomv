@@ -6,6 +6,7 @@ export type CoordinatorFollowupStatus =
   | 'Pending Contact'
   | 'Contacted'
   | 'Awaiting Payment'
+  | 'Paid'
   | 'Confirmed'
   | 'Cancelled';
 
@@ -13,6 +14,7 @@ export const FOLLOWUP_STATUS_OPTIONS: CoordinatorFollowupStatus[] = [
   'Pending Contact',
   'Contacted',
   'Awaiting Payment',
+  'Paid',
   'Confirmed',
   'Cancelled',
 ];
@@ -37,6 +39,7 @@ export interface MealRequirements {
 }
 
 export interface PaymentProof {
+  id?: string;
   url: string;
   uploaded_at: string;
   original_size?: number;
@@ -46,12 +49,23 @@ export interface PaymentProof {
   notes?: string;
 }
 
+export interface CheckInRecord {
+  member_key: string; // 'lead' | 'member_1' | 'member_2' ...
+  member_name: string;
+  checked_in_at: string;
+  checked_in_by: string;
+  checked_in_by_name?: string;
+}
+
 export interface AdminFollowup {
   id?: string;
   registration_id?: string;
   followup_status: CoordinatorFollowupStatus;
   coordinator_notes?: string | null;
   payment_proof?: PaymentProof;
+  payment_proofs?: PaymentProof[];
+  check_ins?: Record<string, CheckInRecord>;
+  email_dispatched_at?: string;
   updated_at?: string;
 }
 
@@ -94,6 +108,7 @@ export interface PreRegistration {
   meal_requirements?: MealRequirements;
   admin_followup?: AdminFollowup;
   payment_proof?: PaymentProof;
+  payment_proofs?: PaymentProof[];
 }
 
 export interface PreRegistrationPayload {

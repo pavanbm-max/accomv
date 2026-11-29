@@ -11,7 +11,8 @@ import {
   LogOut, 
   Menu, 
   X,
-  ArrowLeft
+  ArrowLeft,
+  QrCode
 } from 'lucide-react';
 
 export const AdminLayout: React.FC = () => {
@@ -37,6 +38,7 @@ export const AdminLayout: React.FC = () => {
   const navItems = [
     { label: 'Dashboard', path: '/admin', icon: LayoutDashboard, adminOnly: false },
     { label: 'Pre-Registrations', path: '/admin/registrations', icon: Users, adminOnly: false },
+    { label: 'Scanning Desk', path: '/scan', icon: QrCode, adminOnly: false },
     { label: 'Announcements', path: '/admin/announcements', icon: Megaphone, adminOnly: false },
     { label: 'Staff Users', path: '/admin/users', icon: UserCog, adminOnly: true },
     { label: 'Tariff Settings', path: '/admin/settings', icon: SettingsIcon, adminOnly: true },

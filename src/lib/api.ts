@@ -13,35 +13,73 @@ import type {
   Profile,
   SystemSettings,
   PaymentProof,
+  CheckInRecord,
 } from '../types';
 import type { CompressedImageResult } from './imageCompressor';
 
 export const PAYMENT_PROOF_MARKER = '---PAYMENT_PROOF_DATA---';
+export const CHECKIN_MARKER = '---CHECKIN_DATA---';
 
 export function parsePaymentProofFromNotes(rawNotes: string | null | undefined): {
   userNotes: string;
   paymentProof?: PaymentProof;
+  paymentProofs?: PaymentProof[];
+  checkIns?: Record<string, CheckInRecord>;
 } {
   if (!rawNotes) return { userNotes: '' };
 
-  if (rawNotes.includes(PAYMENT_PROOF_MARKER)) {
-    const parts = rawNotes.split(PAYMENT_PROOF_MARKER);
-    const userNotes = (parts[0] || '').trim();
+  let remaining = rawNotes;
+  let checkIns: Record<string, CheckInRecord> | undefined;
+  let paymentProof: PaymentProof | undefined;
+  let paymentProofs: PaymentProof[] | undefined;
+
+  if (remaining.includes(CHECKIN_MARKER)) {
+    const parts = remaining.split(CHECKIN_MARKER);
+    remaining = (parts[0] || '').trim();
     try {
-      const proof = JSON.parse(parts[1].trim()) as PaymentProof;
-      return { userNotes, paymentProof: proof };
+      checkIns = JSON.parse(parts[1].trim()) as Record<string, CheckInRecord>;
     } catch {
-      return { userNotes: rawNotes };
+      // ignore malformed checkin json
     }
   }
 
-  return { userNotes: rawNotes.trim() };
+  if (remaining.includes(PAYMENT_PROOF_MARKER)) {
+    const parts = remaining.split(PAYMENT_PROOF_MARKER);
+    remaining = (parts[0] || '').trim();
+    try {
+      const parsed = JSON.parse(parts[1].trim());
+      if (Array.isArray(parsed)) {
+        paymentProofs = parsed.filter(Boolean);
+        paymentProof = paymentProofs[0];
+      } else if (parsed && typeof parsed === 'object') {
+        paymentProof = parsed as PaymentProof;
+        paymentProofs = [paymentProof];
+      }
+    } catch {
+      // ignore malformed proof json
+    }
+  }
+
+  return { userNotes: remaining.trim(), paymentProof, paymentProofs, checkIns };
 }
 
-export function serializePaymentProofNotes(userNotes: string, proof?: PaymentProof | null): string {
-  const cleanNotes = (userNotes || '').trim();
-  if (!proof) return cleanNotes;
-  return `${cleanNotes}\n\n${PAYMENT_PROOF_MARKER}\n${JSON.stringify(proof)}`;
+export function serializePaymentProofNotes(
+  userNotes: string,
+  proofOrProofs?: PaymentProof | PaymentProof[] | null,
+  checkIns?: Record<string, CheckInRecord> | null
+): string {
+  let result = (userNotes || '').trim();
+  if (Array.isArray(proofOrProofs)) {
+    if (proofOrProofs.length > 0) {
+      result = `${result}\n\n${PAYMENT_PROOF_MARKER}\n${JSON.stringify(proofOrProofs)}`;
+    }
+  } else if (proofOrProofs) {
+    result = `${result}\n\n${PAYMENT_PROOF_MARKER}\n${JSON.stringify([proofOrProofs])}`;
+  }
+  if (checkIns && Object.keys(checkIns).length > 0) {
+    result = `${result}\n\n${CHECKIN_MARKER}\n${JSON.stringify(checkIns)}`;
+  }
+  return result.trim();
 }
 
 // In-memory/localStorage key for local persistence when running in demo/offline mode
@@ -331,7 +369,8 @@ export async function createPreRegistration(
  * Fetch a single Pre-Registration by its Reference ID (e.g. PRE-2026-100200)
  */
 export async function getPreRegistration(referenceId: string): Promise<PreRegistration> {
-  const cleanRef = referenceId.trim().toUpperCase();
+  // Strip any member suffix like -M2, -M3 when looking up base registration
+  const cleanRef = referenceId.trim().toUpperCase().replace(/-M\d+$/, '');
 
   if (isSupabaseConfigured()) {
     try {
@@ -342,18 +381,23 @@ export async function getPreRegistration(referenceId: string): Promise<PreRegist
 
       if (!rpcError && rpcData && rpcData.registration) {
         const rawFollowup = rpcData.followup;
-        const { userNotes, paymentProof } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
+        const { userNotes, paymentProof, paymentProofs, checkIns } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
+        const mappedStatus = rpcData.registration.registration_status === 'paid' ? 'Paid' : rawFollowup?.followup_status;
         return {
           ...rpcData.registration,
           meal_requirements: rpcData.meals || undefined,
           admin_followup: rawFollowup
             ? {
                 ...rawFollowup,
+                followup_status: mappedStatus,
                 coordinator_notes: userNotes,
                 payment_proof: paymentProof,
+                payment_proofs: paymentProofs,
+                check_ins: checkIns,
               }
             : undefined,
           payment_proof: paymentProof,
+          payment_proofs: paymentProofs,
         };
       }
 
@@ -372,7 +416,8 @@ export async function getPreRegistration(referenceId: string): Promise<PreRegist
         const rawFollowup = Array.isArray(data.admin_followups) && data.admin_followups.length > 0
           ? data.admin_followups[0]
           : data.admin_followups;
-        const { userNotes, paymentProof } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
+        const { userNotes, paymentProof, paymentProofs, checkIns } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
+        const mappedStatus = data.registration_status === 'paid' ? 'Paid' : rawFollowup?.followup_status;
 
         return {
           ...data,
@@ -382,11 +427,15 @@ export async function getPreRegistration(referenceId: string): Promise<PreRegist
           admin_followup: rawFollowup
             ? {
                 ...rawFollowup,
+                followup_status: mappedStatus,
                 coordinator_notes: userNotes,
                 payment_proof: paymentProof,
+                payment_proofs: paymentProofs,
+                check_ins: checkIns,
               }
             : undefined,
           payment_proof: paymentProof,
+          payment_proofs: paymentProofs,
         };
       }
     } catch (e) {
@@ -520,13 +569,17 @@ export async function getPreRegistrations(params?: {
           const rawFollowup = Array.isArray(d.admin_followups) && d.admin_followups.length > 0
             ? d.admin_followups[0]
             : d.admin_followups;
-          const { userNotes, paymentProof } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
+          const { userNotes, paymentProof, paymentProofs, checkIns } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
+          const mappedStatus = d.registration_status === 'paid' ? 'Paid' : rawFollowup?.followup_status;
 
           const followup = rawFollowup
             ? {
                 ...rawFollowup,
+                followup_status: mappedStatus,
                 coordinator_notes: userNotes,
                 payment_proof: paymentProof,
+                payment_proofs: paymentProofs,
+                check_ins: checkIns,
               }
             : undefined;
 
@@ -537,6 +590,7 @@ export async function getPreRegistrations(params?: {
               : d.meal_requirements,
             admin_followup: followup,
             payment_proof: paymentProof,
+            payment_proofs: paymentProofs,
           };
         });
       }
@@ -579,20 +633,60 @@ export async function updateCoordinatorFollowup(
   registrationId: string,
   followupStatus: CoordinatorFollowupStatus,
   coordinatorNotes?: string | null,
-  paymentProof?: PaymentProof | null
-): Promise<{ success: boolean; updatedStatus: CoordinatorFollowupStatus; paymentProof?: PaymentProof }> {
-  // If paymentProof was not passed (undefined), keep existing proof
-  let proofToSave: PaymentProof | null | undefined = paymentProof;
-  if (proofToSave === undefined) {
-    const locals = getLocalRegistrations();
-    const existing = locals.find((r) => r.id === registrationId);
-    proofToSave = existing?.admin_followup?.payment_proof || existing?.payment_proof || null;
+  paymentProofOrProofs?: PaymentProof | PaymentProof[] | null,
+  checkIns?: Record<string, CheckInRecord> | null
+): Promise<{ success: boolean; updatedStatus: CoordinatorFollowupStatus; paymentProof?: PaymentProof; paymentProofs?: PaymentProof[] }> {
+  // Preserve existing paymentProofs & checkIns if not explicitly passed
+  let proofsToSave: PaymentProof[] | null | undefined =
+    paymentProofOrProofs === undefined
+      ? undefined
+      : paymentProofOrProofs === null
+        ? null
+        : Array.isArray(paymentProofOrProofs)
+          ? paymentProofOrProofs
+          : [paymentProofOrProofs];
+  let checkInsToSave: Record<string, CheckInRecord> | null | undefined = checkIns;
+
+  if (isSupabaseConfigured() && (proofsToSave === undefined || checkInsToSave === undefined)) {
+    try {
+      const { data: existingRow } = await supabase
+        .from('admin_followups')
+        .select('coordinator_notes')
+        .eq('registration_id', registrationId)
+        .maybeSingle();
+
+      if (existingRow?.coordinator_notes) {
+        const parsed = parsePaymentProofFromNotes(existingRow.coordinator_notes);
+        if (proofsToSave === undefined) proofsToSave = parsed.paymentProofs || null;
+        if (checkInsToSave === undefined) checkInsToSave = parsed.checkIns || null;
+      }
+    } catch {}
   }
 
-  const serializedNotes = serializePaymentProofNotes(coordinatorNotes || '', proofToSave);
+  if (proofsToSave === undefined || checkInsToSave === undefined) {
+    const locals = getLocalRegistrations();
+    const existing = locals.find((r) => r.id === registrationId);
+    if (proofsToSave === undefined) {
+      proofsToSave =
+        existing?.admin_followup?.payment_proofs ||
+        existing?.payment_proofs ||
+        (existing?.admin_followup?.payment_proof ? [existing.admin_followup.payment_proof] : null);
+    }
+    if (checkInsToSave === undefined) checkInsToSave = existing?.admin_followup?.check_ins || null;
+  }
+
+  const serializedNotes = serializePaymentProofNotes(coordinatorNotes || '', proofsToSave, checkInsToSave);
+  // Map 'Paid' -> 'Confirmed' for DB CHECK constraint while setting registration_status = 'paid'
+  const dbFollowupStatus = followupStatus === 'Paid' ? 'Confirmed' : followupStatus;
+  const dbRegStatus = followupStatus === 'Paid' ? 'paid' : 'pre_registered';
 
   if (isSupabaseConfigured()) {
     try {
+      await supabase
+        .from('registrations')
+        .update({ registration_status: dbRegStatus })
+        .eq('id', registrationId);
+
       const { data: existingFollowup } = await supabase
         .from('admin_followups')
         .select('id')
@@ -603,7 +697,7 @@ export async function updateCoordinatorFollowup(
         const { error } = await supabase
           .from('admin_followups')
           .update({
-            followup_status: followupStatus,
+            followup_status: dbFollowupStatus,
             coordinator_notes: serializedNotes,
             updated_at: new Date().toISOString(),
           })
@@ -617,7 +711,7 @@ export async function updateCoordinatorFollowup(
           .from('admin_followups')
           .insert({
             registration_id: registrationId,
-            followup_status: followupStatus,
+            followup_status: dbFollowupStatus,
             coordinator_notes: serializedNotes,
             updated_at: new Date().toISOString(),
           });
@@ -635,104 +729,335 @@ export async function updateCoordinatorFollowup(
   const locals = getLocalRegistrations();
   const index = locals.findIndex((r) => r.id === registrationId);
   if (index !== -1) {
+    locals[index].registration_status = dbRegStatus;
     locals[index].admin_followup = {
       ...locals[index].admin_followup,
       registration_id: registrationId,
       followup_status: followupStatus,
       coordinator_notes: coordinatorNotes || null,
-      payment_proof: proofToSave || undefined,
+      payment_proof: proofsToSave?.[0] || undefined,
+      payment_proofs: proofsToSave || undefined,
+      check_ins: checkInsToSave || undefined,
       updated_at: new Date().toISOString(),
     };
-    locals[index].payment_proof = proofToSave || undefined;
+    locals[index].payment_proof = proofsToSave?.[0] || undefined;
+    locals[index].payment_proofs = proofsToSave || undefined;
     saveLocalRegistrations(locals);
   }
 
-  return { success: true, updatedStatus: followupStatus, paymentProof: proofToSave || undefined };
+  return {
+    success: true,
+    updatedStatus: followupStatus,
+    paymentProof: proofsToSave?.[0] || undefined,
+    paymentProofs: proofsToSave || undefined,
+  };
 }
 
 /**
- * Uploads a compressed payment proof image and attaches it to a registration
+ * Triggers SMTP email dispatch of QR Passes to participant (and all team members)
+ */
+export async function sendQrPassEmails(
+  registrationId: string,
+  referenceId: string
+): Promise<{
+  success: boolean;
+  smtpDelivered: boolean;
+  totalSent: number;
+  totalRecipients: number;
+  results?: Array<{ name: string; to: string; success: boolean; error?: string; role: string }>;
+  message: string;
+}> {
+  try {
+    const { data, error } = await supabase.functions.invoke('send-confirmation', {
+      body: { registrationId, referenceId, sendToTeam: true },
+    });
+
+    if (error) {
+      return {
+        success: false,
+        smtpDelivered: false,
+        totalSent: 0,
+        totalRecipients: 1,
+        message: error.message || 'SMTP edge function unavailable. QR Pass is still active online.',
+      };
+    }
+
+    return {
+      success: Boolean(data?.success),
+      smtpDelivered: Boolean(data?.smtpDelivered),
+      totalSent: Number(data?.totalSent || 0),
+      totalRecipients: Number(data?.totalRecipients || 1),
+      results: data?.results,
+      message: data?.message || 'QR Pass dispatch completed.',
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      smtpDelivered: false,
+      totalSent: 0,
+      totalRecipients: 1,
+      message: err?.message || 'Unable to reach SMTP service.',
+    };
+  }
+}
+
+/**
+ * Staff/Admin check-in verification for QR passes (supports individual & team member passes)
+ */
+export async function performStaffCheckIn(
+  referenceId: string,
+  memberIndex: number,
+  staffUserId: string,
+  staffName: string
+): Promise<{
+  success: boolean;
+  alreadyCheckedIn: boolean;
+  checkedInAt: string;
+  checkedInByName: string;
+  memberKey: string;
+  targetName: string;
+  registration: PreRegistration;
+  message: string;
+}> {
+  const reg = await getPreRegistration(referenceId);
+  const status = reg.admin_followup?.followup_status || 'Pending Contact';
+
+  if (status !== 'Paid' && status !== 'Confirmed') {
+    throw new Error(`Payment not completed (Current status: ${status}). Check-in is blocked until marked Paid.`);
+  }
+
+  const memberKey = memberIndex > 0 ? `member_${memberIndex}` : 'lead';
+  let targetName = reg.full_name;
+  if (memberIndex > 0 && Array.isArray(reg.team_members)) {
+    const tm = reg.team_members[memberIndex - 1];
+    if (tm?.fullName) {
+      targetName = tm.fullName;
+    }
+  }
+
+  const existingCheckIns = reg.admin_followup?.check_ins || {};
+  if (existingCheckIns[memberKey]) {
+    const prev = existingCheckIns[memberKey];
+    return {
+      success: false,
+      alreadyCheckedIn: true,
+      checkedInAt: prev.checked_in_at,
+      checkedInByName: prev.checked_in_by_name || 'Staff Member',
+      memberKey,
+      targetName,
+      registration: reg,
+      message: `${targetName} is already checked in at ${new Date(prev.checked_in_at).toLocaleString('en-IN')} by ${prev.checked_in_by_name || 'Staff'}.`,
+    };
+  }
+
+  const now = new Date().toISOString();
+  const updatedCheckIns: Record<string, CheckInRecord> = {
+    ...existingCheckIns,
+    [memberKey]: {
+      member_key: memberKey,
+      member_name: targetName,
+      checked_in_at: now,
+      checked_in_by: staffUserId,
+      checked_in_by_name: staffName,
+    },
+  };
+
+  await updateCoordinatorFollowup(
+    reg.id,
+    status,
+    reg.admin_followup?.coordinator_notes || '',
+    reg.admin_followup?.payment_proofs || reg.payment_proofs || reg.admin_followup?.payment_proof || reg.payment_proof || null,
+    updatedCheckIns
+  );
+
+  const updatedReg: PreRegistration = {
+    ...reg,
+    admin_followup: {
+      ...reg.admin_followup,
+      registration_id: reg.id,
+      followup_status: status,
+      check_ins: updatedCheckIns,
+    },
+  };
+
+  return {
+    success: true,
+    alreadyCheckedIn: false,
+    checkedInAt: now,
+    checkedInByName: staffName,
+    memberKey,
+    targetName,
+    registration: updatedReg,
+    message: `Successfully checked in ${targetName}!`,
+  };
+}
+
+/**
+ * Uploads one or more compressed payment proof images and appends them to a registration
+ */
+export async function uploadPaymentProofs(
+  registrationId: string,
+  compressedList: CompressedImageResult[],
+  notes?: string
+): Promise<PaymentProof[]> {
+  const newProofs: PaymentProof[] = [];
+
+  for (let i = 0; i < compressedList.length; i++) {
+    const compressed = compressedList[i];
+    let proofUrl = compressed.dataUrl;
+
+    if (isSupabaseConfigured()) {
+      try {
+        const ext = compressed.mimeType === 'image/webp' ? 'webp' : 'jpg';
+        const storagePath = `proofs/${registrationId}-${Date.now()}-${i}.${ext}`;
+
+        const { data: uploadData, error: uploadErr } = await supabase.storage
+          .from('payment_proofs')
+          .upload(storagePath, compressed.file, {
+            contentType: compressed.mimeType,
+            upsert: true,
+          });
+
+        if (!uploadErr && uploadData?.path) {
+          const { data: pubData } = supabase.storage
+            .from('payment_proofs')
+            .getPublicUrl(uploadData.path);
+
+          if (pubData?.publicUrl) {
+            proofUrl = pubData.publicUrl;
+          }
+        }
+      } catch (err) {
+        console.info('Storage upload skipped, using optimized dataUrl:', err);
+      }
+    }
+
+    newProofs.push({
+      id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}_${i}`,
+      url: proofUrl,
+      uploaded_at: new Date().toISOString(),
+      original_size: compressed.originalSize,
+      compressed_size: compressed.compressedSize,
+      reduction_percentage: compressed.reductionPercentage,
+      file_name: compressed.fileName,
+      notes: notes || undefined,
+    });
+  }
+
+  // Fetch existing followup status, notes, and existing proofs from Supabase / local
+  let existingStatus: CoordinatorFollowupStatus = 'Awaiting Payment';
+  let existingNotes = notes || '';
+  let existingProofs: PaymentProof[] = [];
+
+  if (isSupabaseConfigured()) {
+    try {
+      const { data: regRow } = await supabase
+        .from('registrations')
+        .select('registration_status, admin_followups (*)')
+        .eq('id', registrationId)
+        .maybeSingle();
+
+      if (regRow) {
+        const rawFollowup = Array.isArray(regRow.admin_followups) ? regRow.admin_followups[0] : regRow.admin_followups;
+        if (rawFollowup) {
+          existingStatus = regRow.registration_status === 'paid' ? 'Paid' : rawFollowup.followup_status;
+          const parsed = parsePaymentProofFromNotes(rawFollowup.coordinator_notes);
+          if (parsed.userNotes) existingNotes = parsed.userNotes;
+          if (parsed.paymentProofs) existingProofs = parsed.paymentProofs;
+        }
+      }
+    } catch {}
+  }
+
+  if (existingProofs.length === 0) {
+    const locals = getLocalRegistrations();
+    const localMatch = locals.find((r) => r.id === registrationId);
+    if (localMatch?.admin_followup) {
+      existingStatus = localMatch.admin_followup.followup_status || existingStatus;
+      if (!existingNotes && localMatch.admin_followup.coordinator_notes) {
+        existingNotes = localMatch.admin_followup.coordinator_notes;
+      }
+      existingProofs =
+        localMatch.admin_followup.payment_proofs ||
+        localMatch.payment_proofs ||
+        (localMatch.admin_followup.payment_proof ? [localMatch.admin_followup.payment_proof] : []);
+    }
+  }
+
+  const combinedProofs = [...existingProofs, ...newProofs];
+  await updateCoordinatorFollowup(registrationId, existingStatus, existingNotes, combinedProofs);
+  return combinedProofs;
+}
+
+/**
+ * Single-file wrapper for backward compatibility
  */
 export async function uploadPaymentProof(
   registrationId: string,
   compressed: CompressedImageResult,
   notes?: string
 ): Promise<PaymentProof> {
-  let proofUrl = compressed.dataUrl;
-
-  // Attempt upload to Supabase Storage if configured
-  if (isSupabaseConfigured()) {
-    try {
-      const ext = compressed.mimeType === 'image/webp' ? 'webp' : 'jpg';
-      const storagePath = `proofs/${registrationId}-${Date.now()}.${ext}`;
-
-      const { data: uploadData, error: uploadErr } = await supabase.storage
-        .from('payment_proofs')
-        .upload(storagePath, compressed.file, {
-          contentType: compressed.mimeType,
-          upsert: true,
-        });
-
-      if (!uploadErr && uploadData?.path) {
-        const { data: pubData } = supabase.storage
-          .from('payment_proofs')
-          .getPublicUrl(uploadData.path);
-
-        if (pubData?.publicUrl) {
-          proofUrl = pubData.publicUrl;
-        }
-      } else {
-        console.info('Storage upload notice (using optimized compressed dataUrl):', uploadErr?.message);
-      }
-    } catch (err) {
-      console.info('Storage upload skipped, using optimized dataUrl:', err);
-    }
-  }
-
-  const paymentProof: PaymentProof = {
-    url: proofUrl,
-    uploaded_at: new Date().toISOString(),
-    original_size: compressed.originalSize,
-    compressed_size: compressed.compressedSize,
-    reduction_percentage: compressed.reductionPercentage,
-    file_name: compressed.fileName,
-    notes: notes || undefined,
-  };
-
-  // Find existing followup status
-  let existingStatus: CoordinatorFollowupStatus = 'Confirmed';
-  let existingNotes = notes || '';
-
-  const locals = getLocalRegistrations();
-  const localMatch = locals.find((r) => r.id === registrationId);
-  if (localMatch?.admin_followup) {
-    existingStatus = localMatch.admin_followup.followup_status || 'Confirmed';
-    if (!existingNotes && localMatch.admin_followup.coordinator_notes) {
-      existingNotes = localMatch.admin_followup.coordinator_notes;
-    }
-  }
-
-  await updateCoordinatorFollowup(registrationId, existingStatus, existingNotes, paymentProof);
-  return paymentProof;
+  const all = await uploadPaymentProofs(registrationId, [compressed], notes);
+  return all[all.length - 1];
 }
 
 /**
- * Removes payment proof from a registration
+ * Removes a specific payment proof by index, or all payment proofs if index is omitted
  */
 export async function removePaymentProof(
-  registrationId: string
-): Promise<void> {
+  registrationId: string,
+  proofIndex?: number
+): Promise<PaymentProof[]> {
   let existingStatus: CoordinatorFollowupStatus = 'Pending Contact';
   let existingNotes = '';
+  let existingProofs: PaymentProof[] = [];
 
-  const locals = getLocalRegistrations();
-  const localMatch = locals.find((r) => r.id === registrationId);
-  if (localMatch?.admin_followup) {
-    existingStatus = localMatch.admin_followup.followup_status;
-    existingNotes = localMatch.admin_followup.coordinator_notes || '';
+  if (isSupabaseConfigured()) {
+    try {
+      const { data: regRow } = await supabase
+        .from('registrations')
+        .select('registration_status, admin_followups (*)')
+        .eq('id', registrationId)
+        .maybeSingle();
+
+      if (regRow) {
+        const rawFollowup = Array.isArray(regRow.admin_followups) ? regRow.admin_followups[0] : regRow.admin_followups;
+        if (rawFollowup) {
+          existingStatus = regRow.registration_status === 'paid' ? 'Paid' : rawFollowup.followup_status;
+          const parsed = parsePaymentProofFromNotes(rawFollowup.coordinator_notes);
+          existingNotes = parsed.userNotes || '';
+          existingProofs = parsed.paymentProofs || [];
+        }
+      }
+    } catch {}
   }
 
-  await updateCoordinatorFollowup(registrationId, existingStatus, existingNotes, null);
+  if (existingProofs.length === 0) {
+    const locals = getLocalRegistrations();
+    const localMatch = locals.find((r) => r.id === registrationId);
+    if (localMatch?.admin_followup) {
+      existingStatus = localMatch.admin_followup.followup_status;
+      existingNotes = localMatch.admin_followup.coordinator_notes || '';
+      existingProofs =
+        localMatch.admin_followup.payment_proofs ||
+        localMatch.payment_proofs ||
+        (localMatch.admin_followup.payment_proof ? [localMatch.admin_followup.payment_proof] : []);
+    }
+  }
+
+  const remainingProofs =
+    typeof proofIndex === 'number'
+      ? existingProofs.filter((_, idx) => idx !== proofIndex)
+      : [];
+
+  await updateCoordinatorFollowup(
+    registrationId,
+    existingStatus,
+    existingNotes,
+    remainingProofs.length > 0 ? remainingProofs : null
+  );
+
+  return remainingProofs;
 }
 
 /**

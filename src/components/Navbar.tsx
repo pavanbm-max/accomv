@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { LogoPlaceholder } from './LogoPlaceholder';
 import { useAuth } from '../context/AuthContext';
-import { Shield, LogOut, LayoutDashboard } from 'lucide-react';
+import { Shield, LogOut, LayoutDashboard, QrCode } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
   const { profile, isStaff, signOut } = useAuth();
@@ -17,6 +17,15 @@ export const Navbar: React.FC = () => {
         <div className="flex items-center gap-3 sm:gap-4">
           {isStaff ? (
             <div className="flex items-center gap-2 sm:gap-3">
+              {/* Scanning Desk Link */}
+              <Link
+                to="/scan"
+                className="group inline-flex items-center gap-1.5 text-xs font-medium px-2.5 sm:px-3 py-1.5 rounded-md bg-[#061419] text-[#00F5B8] border border-[#00F5B8]/30 hover:bg-[#00F5B8]/15 hover:border-[#00F5B8]/60 transition-all duration-200"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Scanning Desk</span>
+              </Link>
+
               {/* Admin Portal Link */}
               <Link
                 to="/admin"

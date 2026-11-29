@@ -40,6 +40,15 @@ export const FollowupStatusBadge: React.FC<FollowupStatusBadgeProps> = ({
         icon: AlertCircle,
       };
       break;
+    case 'Paid':
+      config = {
+        bg: 'bg-emerald-500/20',
+        text: 'text-emerald-300',
+        border: 'border-emerald-500/40',
+        label: 'Paid',
+        icon: CheckCircle2,
+      };
+      break;
     case 'Confirmed':
       config = {
         bg: 'bg-[#00F5B8]/15',
