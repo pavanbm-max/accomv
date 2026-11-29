@@ -97,7 +97,7 @@ serve(async (req: Request) => {
       amountPaid: Number(reg.total_estimated_amount || 0),
       transactionId: reg.reference_id,
       paidDate,
-      paymentMethod: 'Paid to Coordinator',
+      paymentMethod: 'Paid to College',
       refundPolicyText: 'Please present this QR Pass at the GM University Hostel Reception Desk upon arrival. Check-in starts from 10:00 AM.',
       supportEmail: 'pavan.b.m1598@gmail.com',
       supportPhone: '+91 99807 45913',
