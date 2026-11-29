@@ -62,6 +62,9 @@ serve(async (req: Request) => {
 
       const merged: any[] = [];
       for (const u of authList?.users || []) {
+        if (!u.email_confirmed_at) {
+          await supabaseAdmin.auth.admin.updateUserById(u.id, { email_confirm: true }).catch(() => {});
+        }
         let prof = profileMap.get(u.id);
         const metaName = u.user_metadata?.full_name || u.email?.split('@')[0] || 'Staff Member';
         const metaRole = u.user_metadata?.role === 'admin' ? 'admin' : 'volunteer';
