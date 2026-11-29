@@ -116,14 +116,36 @@ serve(async (req: Request) => {
         },
       });
 
-      if (createErr || !created?.user) {
-        return errorResponse(createErr?.message || 'Failed to create user in Supabase Auth.', 400);
+      let targetUser = created?.user || null;
+
+      if (createErr || !targetUser) {
+        const msg = createErr?.message || '';
+        // If user already exists in auth.users, update password/metadata and sync profile
+        if (msg.toLowerCase().includes('already') || msg.toLowerCase().includes('exists')) {
+          const { data: listData } = await supabaseAdmin.auth.admin.listUsers({ perPage: 200 });
+          const existing = listData?.users?.find((u: any) => (u.email || '').toLowerCase() === email);
+          if (existing) {
+            const { data: updated, error: updErr } = await supabaseAdmin.auth.admin.updateUserById(existing.id, {
+              password,
+              email_confirm: true,
+              user_metadata: { full_name: fullName, role },
+            });
+            if (updErr) {
+              return errorResponse(updErr.message, 400);
+            }
+            targetUser = updated.user || existing;
+          } else {
+            return errorResponse(msg || 'User already exists.', 400);
+          }
+        } else {
+          return errorResponse(msg || 'Failed to create user in Supabase Auth.', 400);
+        }
       }
 
       const { data: profile, error: profErr } = await supabaseAdmin
         .from('profiles')
         .upsert({
-          id: created.user.id,
+          id: targetUser.id,
           full_name: fullName,
           role,
         })
@@ -136,8 +158,10 @@ serve(async (req: Request) => {
 
       return jsonResponse({
         success: true,
-        message: `Staff account created for ${fullName}!`,
-        profile: { ...profile, email: created.user.email },
+        message: created?.user
+          ? `Staff account created for ${fullName}!`
+          : `Existing account updated & added to Staff Users for ${fullName}!`,
+        profile: { ...profile, email: targetUser.email || email },
       });
     }
 

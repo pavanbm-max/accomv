@@ -1628,7 +1628,14 @@ export async function createStaffAccount(account: {
       });
 
       if (fnErr) {
-        return { success: false, message: fnErr.message || 'Failed to invoke staff management service.' };
+        let detailedMsg = fnErr.message || 'Failed to invoke staff management service.';
+        try {
+          if ((fnErr as any).context && typeof (fnErr as any).context.json === 'function') {
+            const errBody = await (fnErr as any).context.json();
+            if (errBody?.error) detailedMsg = errBody.error;
+          }
+        } catch {}
+        return { success: false, message: detailedMsg };
       }
 
       if (fnData?.error) {
