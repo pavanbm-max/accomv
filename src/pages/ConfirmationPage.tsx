@@ -8,6 +8,7 @@ import { getPreRegistration } from '../lib/api';
 import { useToast } from '../context/ToastContext';
 import type { PreRegistration } from '../types';
 import { Skeleton } from '../components/Skeleton';
+import { PaymentProofUploader } from '../components/PaymentProofUploader';
 import { 
   CheckCircle2, 
   Copy, 
@@ -361,6 +362,37 @@ export const ConfirmationPage: React.FC = () => {
                   </p>
                 </div>
               </div>
+            </div>
+
+            {/* PAYMENT PROOF UPLOAD SECTION */}
+            <div className="pt-6 border-t border-[#00F5B8]/15 space-y-3 print:hidden">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-[#00F5B8]">
+                  Payment Receipt / Proof Voucher
+                </h3>
+                <span className="text-[11px] text-[#9FB9C1]">
+                  Optional • Upload after completing payment with your coordinator
+                </span>
+              </div>
+              <p className="text-xs text-[#9FB9C1] leading-relaxed">
+                If your hostel coordinator has requested a payment screenshot (UPI, GPay, PhonePe, or bank transfer receipt), you can upload it directly below. Our built-in compressor engine will automatically optimize the image to the smallest possible size without loss of receipt clarity.
+              </p>
+
+              <PaymentProofUploader
+                registrationId={registration.id}
+                referenceId={registration.reference_id}
+                existingProof={registration.admin_followup?.payment_proof || registration.payment_proof}
+                onProofUpdated={(updatedProof) => {
+                  setRegistration((prev) => prev ? {
+                    ...prev,
+                    payment_proof: updatedProof,
+                    admin_followup: prev.admin_followup ? {
+                      ...prev.admin_followup,
+                      payment_proof: updatedProof
+                    } : undefined
+                  } : prev);
+                }}
+              />
             </div>
           </div>
 

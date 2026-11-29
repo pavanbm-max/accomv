@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { FollowupStatusBadge } from '../../components/FollowupStatusBadge';
 import { Modal } from '../../components/Modal';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { PaymentProofUploader } from '../../components/PaymentProofUploader';
+import { PaymentProofLightbox } from '../../components/PaymentProofLightbox';
 import { formatINR, formatDate, formatDateTime } from '../../lib/formatters';
 import { 
   getPreRegistrations, 
@@ -29,7 +31,10 @@ import {
   Utensils, 
   Users,
   CheckCircle2,
-  AlertTriangle
+  AlertTriangle,
+  FileCheck,
+  FileImage,
+  Zap
 } from 'lucide-react';
 
 const EVENT_CATEGORIES = [
@@ -69,6 +74,27 @@ export const AdminRegistrationsPage: React.FC = () => {
   // Delete modal state
   const [regToDelete, setRegToDelete] = useState<PreRegistration | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Standalone Proof Lightbox
+  const [previewProof, setPreviewProof] = useState<{ proof: any; refId: string } | null>(null);
+
+  const handleProofUpdatedInDrawer = (updatedProof?: any) => {
+    if (!selectedReg) return;
+    const updated: PreRegistration = {
+      ...selectedReg,
+      payment_proof: updatedProof,
+      admin_followup: selectedReg.admin_followup ? {
+        ...selectedReg.admin_followup,
+        payment_proof: updatedProof
+      } : {
+        registration_id: selectedReg.id,
+        followup_status: drawerStatus,
+        payment_proof: updatedProof
+      }
+    };
+    setSelectedReg(updated);
+    setRegistrations((prev) => prev.map((r) => r.id === selectedReg.id ? updated : r));
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -194,6 +220,8 @@ export const AdminRegistrationsPage: React.FC = () => {
       'Total Meal Estimated Amount (INR)',
       'Total Estimated Amount (INR)',
       'Coordinator Follow-up Status',
+      'Payment Proof Status',
+      'Payment Proof URL',
       'Coordinator Notes',
     ];
 
@@ -202,6 +230,7 @@ export const AdminRegistrationsPage: React.FC = () => {
       const lQty = r.meal_requirements?.lunch_quantity || 0;
       const dQty = r.meal_requirements?.dinner_quantity || 0;
       const totalMeals = bQty + lQty + dQty;
+      const proof = r.admin_followup?.payment_proof || r.payment_proof;
 
       return [
         r.reference_id,
@@ -231,6 +260,8 @@ export const AdminRegistrationsPage: React.FC = () => {
         r.meal_estimated_amount || 0,
         r.total_estimated_amount || 0,
         `"${r.admin_followup?.followup_status || 'Pending Contact'}"`,
+        proof ? 'UPLOADED' : 'NOT_UPLOADED',
+        `"${(proof?.url || '').replace(/"/g, '""')}"`,
         `"${(r.admin_followup?.coordinator_notes || '').replace(/"/g, '""')}"`,
       ];
     });
@@ -515,11 +546,47 @@ export const AdminRegistrationsPage: React.FC = () => {
                             <option key={st} value={st}>{st}</option>
                           ))}
                         </select>
+                        {(reg.admin_followup?.payment_proof || reg.payment_proof) && (
+                          <div className="mt-1">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewProof({ 
+                                proof: (reg.admin_followup?.payment_proof || reg.payment_proof), 
+                                refId: reg.reference_id 
+                              })}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                              title="Click to view payment proof voucher"
+                            >
+                              <FileCheck className="w-3 h-3 text-emerald-400" />
+                              <span>Proof Attached</span>
+                            </button>
+                          </div>
+                        )}
                       </td>
 
                       {/* Actions */}
                       <td className="py-3.5 px-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const p = reg.admin_followup?.payment_proof || reg.payment_proof;
+                              if (p) {
+                                setPreviewProof({ proof: p, refId: reg.reference_id });
+                              } else {
+                                handleOpenDrawer(reg);
+                              }
+                            }}
+                            className={`p-1.5 rounded-md transition-colors ${
+                              (reg.admin_followup?.payment_proof || reg.payment_proof)
+                                ? 'text-emerald-400 hover:bg-emerald-500/15'
+                                : 'text-[#9FB9C1] hover:text-[#00F5B8] hover:bg-[#00F5B8]/15'
+                            }`}
+                            title={(reg.admin_followup?.payment_proof || reg.payment_proof) ? 'View payment proof' : 'Upload payment proof'}
+                          >
+                            <FileImage className="w-4 h-4" />
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => handleOpenDrawer(reg)}
@@ -614,6 +681,20 @@ export const AdminRegistrationsPage: React.FC = () => {
                 <Save className="w-3.5 h-3.5" />
                 <span>{isSavingNotes ? 'Saving...' : 'Save Follow-up Update'}</span>
               </button>
+            </div>
+
+            {/* Payment Proof & Verification Section */}
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[#9FB9C1]">
+                Payment Proof Voucher
+              </h4>
+              <PaymentProofUploader
+                registrationId={selectedReg.id}
+                referenceId={selectedReg.reference_id}
+                existingProof={selectedReg.admin_followup?.payment_proof || selectedReg.payment_proof}
+                isAdminMode={true}
+                onProofUpdated={handleProofUpdatedInDrawer}
+              />
             </div>
 
             {/* Participant Details */}
@@ -781,6 +862,16 @@ export const AdminRegistrationsPage: React.FC = () => {
         onConfirm={handleDelete}
         onClose={() => setRegToDelete(null)}
       />
+
+      {/* STANDALONE PAYMENT PROOF LIGHTBOX */}
+      {previewProof && (
+        <PaymentProofLightbox
+          isOpen={Boolean(previewProof)}
+          onClose={() => setPreviewProof(null)}
+          proof={previewProof.proof}
+          title={`Payment Proof - ${previewProof.refId}`}
+        />
+      )}
     </div>
   );
 };

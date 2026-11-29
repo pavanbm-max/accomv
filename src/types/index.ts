@@ -36,11 +36,22 @@ export interface MealRequirements {
   created_at?: string;
 }
 
+export interface PaymentProof {
+  url: string;
+  uploaded_at: string;
+  original_size?: number;
+  compressed_size?: number;
+  reduction_percentage?: number;
+  file_name?: string;
+  notes?: string;
+}
+
 export interface AdminFollowup {
   id?: string;
   registration_id?: string;
   followup_status: CoordinatorFollowupStatus;
   coordinator_notes?: string | null;
+  payment_proof?: PaymentProof;
   updated_at?: string;
 }
 
@@ -82,6 +93,7 @@ export interface PreRegistration {
   created_at: string;
   meal_requirements?: MealRequirements;
   admin_followup?: AdminFollowup;
+  payment_proof?: PaymentProof;
 }
 
 export interface PreRegistrationPayload {
