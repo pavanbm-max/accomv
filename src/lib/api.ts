@@ -877,8 +877,10 @@ export async function sendQrPassEmails(
   };
 
   try {
+    const headers = await getFreshAuthHeaders();
     const { data, error } = await supabase.functions.invoke('send-confirmation', {
       body: { registrationId, referenceId, sendToTeam: true },
+      headers,
     });
 
     if (error) {
@@ -1576,11 +1578,35 @@ export async function updateSystemSettings(updates: Partial<SystemSettings>): Pr
 /**
  * Staff Accounts (Admin access)
  */
+/**
+ * Ensures a fresh, valid JWT access token before invoking protected Edge Functions
+ */
+async function getFreshAuthHeaders(): Promise<Record<string, string> | undefined> {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return undefined;
+
+    const expiresAtMs = (session.expires_at || 0) * 1000;
+    if (!expiresAtMs || expiresAtMs - Date.now() < 60000) {
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      if (refreshed.session?.access_token) {
+        return { Authorization: `Bearer ${refreshed.session.access_token}` };
+      }
+    }
+
+    return { Authorization: `Bearer ${session.access_token}` };
+  } catch {
+    return undefined;
+  }
+}
+
 export async function getProfiles(): Promise<Profile[]> {
   if (isSupabaseConfigured()) {
     try {
+      const headers = await getFreshAuthHeaders();
       const { data: fnData, error: fnErr } = await supabase.functions.invoke('manage-staff', {
         body: { action: 'list' },
+        headers,
       });
 
       if (!fnErr && fnData?.success && Array.isArray(fnData.profiles)) {
@@ -1617,6 +1643,7 @@ export async function createStaffAccount(account: {
 }): Promise<{ success: boolean; message?: string; profile?: Profile }> {
   if (isSupabaseConfigured()) {
     try {
+      const headers = await getFreshAuthHeaders();
       const { data: fnData, error: fnErr } = await supabase.functions.invoke('manage-staff', {
         body: {
           action: 'create',
@@ -1625,6 +1652,7 @@ export async function createStaffAccount(account: {
           password: account.password || 'TemporaryPassword123!',
           role: account.role,
         },
+        headers,
       });
 
       if (fnErr) {
@@ -1663,8 +1691,10 @@ export async function createStaffAccount(account: {
 export async function deleteStaffAccount(id: string): Promise<boolean> {
   if (isSupabaseConfigured()) {
     try {
+      const headers = await getFreshAuthHeaders();
       const { data: fnData, error: fnErr } = await supabase.functions.invoke('manage-staff', {
         body: { action: 'delete', userId: id },
+        headers,
       });
       if (!fnErr && fnData?.success) {
         return true;
