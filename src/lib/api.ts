@@ -1600,16 +1600,65 @@ async function getFreshAuthHeaders(): Promise<Record<string, string> | undefined
   }
 }
 
+/**
+ * Invokes manage-staff Edge Function with automatic token refresh & 401 retry
+ */
+async function invokeManageStaff(body: Record<string, unknown>): Promise<{ data: any; errorMsg?: string }> {
+  let headers = await getFreshAuthHeaders();
+  let { data: fnData, error: fnErr } = await supabase.functions.invoke('manage-staff', {
+    body,
+    headers,
+  });
+
+  if (fnErr) {
+    let status = (fnErr as any)?.context?.status;
+    let detailedMsg = fnErr.message || 'Failed to invoke staff management service.';
+    try {
+      if ((fnErr as any).context && typeof (fnErr as any).context.json === 'function') {
+        const errBody = await (fnErr as any).context.json();
+        if (errBody?.error) detailedMsg = errBody.error;
+      }
+    } catch {}
+
+    // If 401 Unauthorized, force refreshSession and retry once
+    if (status === 401 || detailedMsg.toLowerCase().includes('unauthorized') || detailedMsg.toLowerCase().includes('session token')) {
+      try {
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        if (refreshed.session?.access_token) {
+          headers = { Authorization: `Bearer ${refreshed.session.access_token}` };
+          const retry = await supabase.functions.invoke('manage-staff', { body, headers });
+          if (!retry.error) {
+            return { data: retry.data };
+          }
+          if ((retry.error as any).context && typeof (retry.error as any).context.json === 'function') {
+            try {
+              const retryBody = await (retry.error as any).context.json();
+              if (retryBody?.error) detailedMsg = retryBody.error;
+            } catch {}
+          }
+        }
+      } catch {}
+      return {
+        data: null,
+        errorMsg: 'Your admin session expired. Please sign out and sign back in, then try again.',
+      };
+    }
+
+    return { data: null, errorMsg: detailedMsg };
+  }
+
+  if (fnData?.error) {
+    return { data: null, errorMsg: fnData.error };
+  }
+
+  return { data: fnData };
+}
+
 export async function getProfiles(): Promise<Profile[]> {
   if (isSupabaseConfigured()) {
     try {
-      const headers = await getFreshAuthHeaders();
-      const { data: fnData, error: fnErr } = await supabase.functions.invoke('manage-staff', {
-        body: { action: 'list' },
-        headers,
-      });
-
-      if (!fnErr && fnData?.success && Array.isArray(fnData.profiles)) {
+      const { data: fnData } = await invokeManageStaff({ action: 'list' });
+      if (fnData?.success && Array.isArray(fnData.profiles)) {
         return fnData.profiles;
       }
 
@@ -1643,31 +1692,16 @@ export async function createStaffAccount(account: {
 }): Promise<{ success: boolean; message?: string; profile?: Profile }> {
   if (isSupabaseConfigured()) {
     try {
-      const headers = await getFreshAuthHeaders();
-      const { data: fnData, error: fnErr } = await supabase.functions.invoke('manage-staff', {
-        body: {
-          action: 'create',
-          fullName: account.fullName,
-          email: account.email,
-          password: account.password || 'TemporaryPassword123!',
-          role: account.role,
-        },
-        headers,
+      const { data: fnData, errorMsg } = await invokeManageStaff({
+        action: 'create',
+        fullName: account.fullName,
+        email: account.email,
+        password: account.password || 'TemporaryPassword123!',
+        role: account.role,
       });
 
-      if (fnErr) {
-        let detailedMsg = fnErr.message || 'Failed to invoke staff management service.';
-        try {
-          if ((fnErr as any).context && typeof (fnErr as any).context.json === 'function') {
-            const errBody = await (fnErr as any).context.json();
-            if (errBody?.error) detailedMsg = errBody.error;
-          }
-        } catch {}
-        return { success: false, message: detailedMsg };
-      }
-
-      if (fnData?.error) {
-        return { success: false, message: fnData.error };
+      if (errorMsg) {
+        return { success: false, message: errorMsg };
       }
 
       if (fnData?.success && fnData?.profile) {
@@ -1691,12 +1725,8 @@ export async function createStaffAccount(account: {
 export async function deleteStaffAccount(id: string): Promise<boolean> {
   if (isSupabaseConfigured()) {
     try {
-      const headers = await getFreshAuthHeaders();
-      const { data: fnData, error: fnErr } = await supabase.functions.invoke('manage-staff', {
-        body: { action: 'delete', userId: id },
-        headers,
-      });
-      if (!fnErr && fnData?.success) {
+      const { data: fnData } = await invokeManageStaff({ action: 'delete', userId: id });
+      if (fnData?.success) {
         return true;
       }
       await supabase.from('profiles').delete().eq('id', id);
