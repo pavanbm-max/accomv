@@ -68,7 +68,7 @@ export interface EmailOutboxItem {
   role: string;
   to_email: string;
   subject: string;
-  status: 'sent' | 'failed';
+  status: 'sent' | 'failed' | 'pending';
   error?: string;
   sent_at: string;
 }

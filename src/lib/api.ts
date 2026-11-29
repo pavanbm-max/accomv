@@ -102,6 +102,18 @@ export function serializePaymentProofNotes(
 // In-memory/localStorage key for local persistence when running in demo/offline mode
 const LOCAL_STORAGE_KEY = 'portal_pre_registrations';
 
+// Short-lived in-memory cache & inflight deduplication for instant UI responsiveness
+let cachedRegistrations: PreRegistration[] | null = null;
+let cachedRegistrationsAt = 0;
+let inflightRegistrationsPromise: Promise<PreRegistration[]> | null = null;
+let hasSyncedLocalCache = false;
+const CACHE_TTL_MS = 12000;
+
+export function invalidateRegistrationsCache() {
+  cachedRegistrations = null;
+  cachedRegistrationsAt = 0;
+}
+
 function getLocalRegistrations(): PreRegistration[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -540,6 +552,93 @@ export async function syncLocalRegistrationsToDatabase(): Promise<void> {
 }
 
 /**
+ * Internal cached + deduplicated fetcher for all registrations
+ */
+async function fetchAllRegistrationsCached(forceRefresh = false): Promise<PreRegistration[]> {
+  if (!hasSyncedLocalCache) {
+    hasSyncedLocalCache = true;
+    syncLocalRegistrationsToDatabase().catch(() => {});
+  }
+
+  const now = Date.now();
+  if (!forceRefresh && cachedRegistrations && now - cachedRegistrationsAt < CACHE_TTL_MS) {
+    return cachedRegistrations;
+  }
+
+  if (!forceRefresh && inflightRegistrationsPromise) {
+    return inflightRegistrationsPromise;
+  }
+
+  const promise = (async () => {
+    let records: PreRegistration[] = [];
+
+    if (isSupabaseConfigured()) {
+      try {
+        const { data, error } = await supabase
+          .from('registrations')
+          .select(`
+            *,
+            meal_requirements (*),
+            admin_followups (*)
+          `)
+          .order('created_at', { ascending: false });
+
+        if (!error && data) {
+          records = data.map((d: any) => {
+            const rawFollowup = Array.isArray(d.admin_followups) && d.admin_followups.length > 0
+              ? d.admin_followups[0]
+              : d.admin_followups;
+            const { userNotes, paymentProof, paymentProofs, checkIns, emailLogs } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
+            const mappedStatus = d.registration_status === 'paid' ? 'Paid' : rawFollowup?.followup_status;
+
+            const followup = rawFollowup
+              ? {
+                  ...rawFollowup,
+                  followup_status: mappedStatus,
+                  coordinator_notes: userNotes,
+                  payment_proof: paymentProof,
+                  payment_proofs: paymentProofs,
+                  check_ins: checkIns,
+                  email_logs: emailLogs,
+                }
+              : undefined;
+
+            return {
+              ...d,
+              meal_requirements: Array.isArray(d.meal_requirements) && d.meal_requirements.length > 0
+                ? d.meal_requirements[0]
+                : d.meal_requirements,
+              admin_followup: followup,
+              payment_proof: paymentProof,
+              payment_proofs: paymentProofs,
+            };
+          });
+        }
+      } catch (e) {
+        console.warn('Failed to query Supabase registrations, falling back to local storage:', e);
+      }
+    }
+
+    if (records.length === 0) {
+      records = getLocalRegistrations();
+    }
+
+    cachedRegistrations = records;
+    cachedRegistrationsAt = Date.now();
+    return records;
+  })();
+
+  inflightRegistrationsPromise = promise;
+  try {
+    return await promise;
+  } finally {
+    if (inflightRegistrationsPromise === promise) {
+      inflightRegistrationsPromise = null;
+    }
+  }
+}
+
+/**
  * Get all Pre-Registrations with filtering, searching, and pagination
  */
 export async function getPreRegistrations(params?: {
@@ -548,79 +647,26 @@ export async function getPreRegistrations(params?: {
   accommodationRequired?: string;
   accommodationDays?: string;
   followupStatus?: string;
+  forceRefresh?: boolean;
 }): Promise<PreRegistration[]> {
-  // Sync any offline/localStorage submissions to Supabase
-  await syncLocalRegistrationsToDatabase();
+  let records = await fetchAllRegistrationsCached(Boolean(params?.forceRefresh));
 
-  let records: PreRegistration[] = [];
-
-  if (isSupabaseConfigured()) {
-    try {
-      let query = supabase
-        .from('registrations')
-        .select(`
-          *,
-          meal_requirements (*),
-          admin_followups (*)
-        `)
-        .order('created_at', { ascending: false });
-
-      if (params?.eventCategory && params.eventCategory !== 'all') {
-        query = query.eq('event_category', params.eventCategory);
-      }
-
-      if (params?.accommodationRequired && params.accommodationRequired !== 'all') {
-        query = query.eq('accommodation_required', params.accommodationRequired === 'yes');
-      }
-
-      if (params?.accommodationDays && params.accommodationDays !== 'all') {
-        if (params.accommodationDays === '3+') {
-          query = query.gte('accommodation_days', 3);
-        } else {
-          query = query.eq('accommodation_days', parseInt(params.accommodationDays, 10));
-        }
-      }
-
-      const { data, error } = await query;
-
-      if (!error && data) {
-        records = data.map((d: any) => {
-          const rawFollowup = Array.isArray(d.admin_followups) && d.admin_followups.length > 0
-            ? d.admin_followups[0]
-            : d.admin_followups;
-          const { userNotes, paymentProof, paymentProofs, checkIns, emailLogs } = parsePaymentProofFromNotes(rawFollowup?.coordinator_notes);
-          const mappedStatus = d.registration_status === 'paid' ? 'Paid' : rawFollowup?.followup_status;
-
-          const followup = rawFollowup
-            ? {
-                ...rawFollowup,
-                followup_status: mappedStatus,
-                coordinator_notes: userNotes,
-                payment_proof: paymentProof,
-                payment_proofs: paymentProofs,
-                check_ins: checkIns,
-                email_logs: emailLogs,
-              }
-            : undefined;
-
-          return {
-            ...d,
-            meal_requirements: Array.isArray(d.meal_requirements) && d.meal_requirements.length > 0
-              ? d.meal_requirements[0]
-              : d.meal_requirements,
-            admin_followup: followup,
-            payment_proof: paymentProof,
-            payment_proofs: paymentProofs,
-          };
-        });
-      }
-    } catch (e) {
-      console.warn('Failed to query Supabase registrations, falling back to local storage:', e);
-    }
+  if (params?.eventCategory && params.eventCategory !== 'all') {
+    records = records.filter((r) => r.event_category === params.eventCategory);
   }
 
-  if (records.length === 0) {
-    records = getLocalRegistrations();
+  if (params?.accommodationRequired && params.accommodationRequired !== 'all') {
+    const reqBool = params.accommodationRequired === 'yes';
+    records = records.filter((r) => Boolean(r.accommodation_required) === reqBool);
+  }
+
+  if (params?.accommodationDays && params.accommodationDays !== 'all') {
+    if (params.accommodationDays === '3+') {
+      records = records.filter((r) => (r.accommodation_days || 0) >= 3);
+    } else {
+      const targetDays = parseInt(params.accommodationDays, 10);
+      records = records.filter((r) => (r.accommodation_days || 0) === targetDays);
+    }
   }
 
   // In-memory search filtering (Name, Mobile, Email, College)
@@ -769,6 +815,8 @@ export async function updateCoordinatorFollowup(
     locals[index].payment_proofs = proofsToSave || undefined;
     saveLocalRegistrations(locals);
   }
+
+  invalidateRegistrationsCache();
 
   return {
     success: true,
@@ -1107,16 +1155,33 @@ export function getDueCheckoutAlerts(registrations: PreRegistration[]): DueCheck
 }
 
 /**
- * Aggregates all email outbox logs across all registrations, newest first
+ * Aggregates all email outbox logs across all registrations, newest first.
+ * Also includes Paid/Confirmed registrations that have not been dispatched yet as 'pending'.
  */
-export async function getMailOutboxItems(): Promise<EmailOutboxItem[]> {
-  const regs = await getPreRegistrations();
+export async function getMailOutboxItems(forceRefresh = false): Promise<EmailOutboxItem[]> {
+  const regs = await getPreRegistrations({ forceRefresh });
   const items: EmailOutboxItem[] = [];
 
   for (const reg of regs) {
     const logs = reg.admin_followup?.email_logs;
-    if (Array.isArray(logs)) {
+    if (Array.isArray(logs) && logs.length > 0) {
       items.push(...logs);
+    } else {
+      const status = reg.admin_followup?.followup_status || 'Pending Contact';
+      if (status === 'Paid' || status === 'Confirmed' || reg.registration_status === 'paid') {
+        items.push({
+          id: `pending_${reg.id}`,
+          registration_id: reg.id,
+          reference_id: reg.reference_id,
+          participant_name: reg.full_name,
+          role: reg.is_team ? 'Team Lead (Team Pass)' : 'Participant',
+          to_email: reg.email,
+          subject: `[Ignitron 2K26] Accommodation QR Pass - Ref: ${reg.reference_id}`,
+          status: 'pending',
+          error: 'Marked Paid — click Send to dispatch QR Pass email',
+          sent_at: reg.admin_followup?.updated_at || reg.created_at,
+        });
+      }
     }
   }
 

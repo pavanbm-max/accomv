@@ -11,6 +11,7 @@ import {
   Search,
   Send,
   AlertTriangle,
+  Clock,
 } from 'lucide-react';
 
 export const AdminMailOutboxPage: React.FC = () => {
@@ -19,23 +20,30 @@ export const AdminMailOutboxPage: React.FC = () => {
   const [items, setItems] = useState<EmailOutboxItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'sent' | 'failed'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'sent' | 'pending' | 'failed'>('all');
   const [resendingId, setResendingId] = useState<string | null>(null);
 
-  const loadOutbox = async () => {
-    setLoading(true);
+  const loadOutbox = async (forceRefresh = false, silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const data = await getMailOutboxItems();
+      const data = await getMailOutboxItems(forceRefresh);
       setItems(data);
     } catch (err: any) {
-      toastError(err?.message || 'Failed to load mail outbox.');
+      if (!silent) toastError(err?.message || 'Failed to load mail outbox.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadOutbox();
+    loadOutbox(true, false);
+    const interval = setInterval(() => loadOutbox(true, true), 15000);
+    const onFocus = () => loadOutbox(true, true);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const handleResend = async (item: EmailOutboxItem) => {
@@ -43,11 +51,11 @@ export const AdminMailOutboxPage: React.FC = () => {
     try {
       const res = await sendQrPassEmails(item.registration_id, item.reference_id);
       if (res.smtpDelivered) {
-        toastSuccess(`Resent QR Pass email to ${item.to_email}!`);
+        toastSuccess(`Sent QR Pass email to ${item.to_email}!`);
       } else {
-        toastError(res.message || 'SMTP resend failed.');
+        toastError(res.message || 'SMTP dispatch failed.');
       }
-      await loadOutbox();
+      await loadOutbox(true, true);
     } catch (err: any) {
       toastError(err?.message || 'Unable to resend email.');
     } finally {
@@ -69,6 +77,7 @@ export const AdminMailOutboxPage: React.FC = () => {
   });
 
   const sentCount = items.filter((i) => i.status === 'sent').length;
+  const pendingCount = items.filter((i) => i.status === 'pending').length;
   const failedCount = items.filter((i) => i.status === 'failed').length;
 
   return (
@@ -81,12 +90,12 @@ export const AdminMailOutboxPage: React.FC = () => {
             <span>Mail Outbox</span>
           </h1>
           <p className="text-xs sm:text-sm text-[#9FB9C1] mt-1">
-            Track SMTP email delivery status for QR passes and resend failed dispatches.
+            Auto-refreshes every 15s • Track SMTP email delivery status and send/resend QR passes.
           </p>
         </div>
 
         <button
-          onClick={loadOutbox}
+          onClick={() => loadOutbox(true, false)}
           className="self-start sm:self-auto inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#061419] border border-[#00F5B8]/25 text-[#00F5B8] text-xs font-semibold hover:bg-[#081F28] transition-colors"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -95,9 +104,9 @@ export const AdminMailOutboxPage: React.FC = () => {
       </div>
 
       {/* Summary Stats */}
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3.5 sm:p-4 rounded-xl bg-[#061419]/80 border border-[#00F5B8]/20">
-          <div className="text-[11px] text-[#9FB9C1] font-medium">Total Dispatches</div>
+          <div className="text-[11px] text-[#9FB9C1] font-medium">Total Paid / Queued</div>
           <div className="text-xl sm:text-2xl font-bold font-mono text-[#F0FDF9] mt-1 tabular-nums">
             {items.length}
           </div>
@@ -106,6 +115,12 @@ export const AdminMailOutboxPage: React.FC = () => {
           <div className="text-[11px] text-emerald-300 font-medium">Delivered (Sent)</div>
           <div className="text-xl sm:text-2xl font-bold font-mono text-emerald-400 mt-1 tabular-nums">
             {sentCount}
+          </div>
+        </div>
+        <div className="p-3.5 sm:p-4 rounded-xl bg-[#061419]/80 border border-amber-500/25">
+          <div className="text-[11px] text-amber-300 font-medium">Pending Send</div>
+          <div className="text-xl sm:text-2xl font-bold font-mono text-amber-400 mt-1 tabular-nums">
+            {pendingCount}
           </div>
         </div>
         <div className="p-3.5 sm:p-4 rounded-xl bg-[#061419]/80 border border-red-500/25">
@@ -130,7 +145,7 @@ export const AdminMailOutboxPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5">
-          {(['all', 'sent', 'failed'] as const).map((st) => (
+          {(['all', 'sent', 'pending', 'failed'] as const).map((st) => (
             <button
               key={st}
               type="button"
@@ -170,6 +185,10 @@ export const AdminMailOutboxPage: React.FC = () => {
                   {item.status === 'sent' ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold">
                       <CheckCircle2 className="w-3 h-3" /> Sent
+                    </span>
+                  ) : item.status === 'pending' ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[10px] font-bold">
+                      <Clock className="w-3 h-3" /> Pending Send
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/35 text-red-300 text-[10px] font-bold">
@@ -241,6 +260,10 @@ export const AdminMailOutboxPage: React.FC = () => {
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold">
                             <CheckCircle2 className="w-3 h-3" /> Sent
                           </span>
+                        ) : item.status === 'pending' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[11px] font-semibold">
+                            <Clock className="w-3 h-3" /> Pending Send
+                          </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/35 text-red-300 text-[11px] font-semibold">
                             <XCircle className="w-3 h-3" /> Failed
@@ -253,10 +276,14 @@ export const AdminMailOutboxPage: React.FC = () => {
                           type="button"
                           onClick={() => handleResend(item)}
                           disabled={resendingId === item.id}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#040E12] border border-[#00F5B8]/30 text-[#00F5B8] text-[11px] font-semibold hover:bg-[#00F5B8]/15 transition-colors disabled:opacity-50"
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                            item.status === 'pending'
+                              ? 'bg-[#00F5B8] text-[#021713] hover:bg-[#5EE5BC]'
+                              : 'bg-[#040E12] border border-[#00F5B8]/30 text-[#00F5B8] hover:bg-[#00F5B8]/15'
+                          }`}
                         >
                           <Send className="w-3 h-3" />
-                          <span>{resendingId === item.id ? 'Sending...' : 'Resend'}</span>
+                          <span>{resendingId === item.id ? 'Sending...' : item.status === 'pending' ? 'Send Mail' : 'Resend'}</span>
                         </button>
                       </td>
                     </tr>

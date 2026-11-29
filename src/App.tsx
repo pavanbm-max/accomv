@@ -42,8 +42,7 @@ export const App: React.FC = () => {
                 className="w-full h-full bg-cover bg-center bg-no-repeat scale-100 transform-gpu"
                 style={{ 
                   backgroundImage: "url('/cosmic-bg.jpg')", 
-                  backgroundPosition: "center 25%",
-                  backgroundAttachment: "fixed" 
+                  backgroundPosition: "center 25%"
                 }}
               />
               <div className="absolute inset-0 bg-gradient-to-b from-[#020608]/75 via-[#03090C]/55 to-[#020608]/90" />
