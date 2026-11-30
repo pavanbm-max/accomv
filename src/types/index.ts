@@ -173,6 +173,16 @@ export interface PreRegistrationStats {
     confirmed: number;
     cancelled: number;
   };
+  gender_counts: {
+    male: number;
+    female: number;
+    other: number;
+  };
+  accommodation_gender_counts: {
+    male: number;
+    female: number;
+    other: number;
+  };
 }
 
 export type UserRole = 'admin' | 'volunteer';

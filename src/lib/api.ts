@@ -1382,12 +1382,33 @@ export async function getDashboardStats(): Promise<PreRegistrationStats> {
     cancelled: 0,
   };
 
+  const genderCounts = { male: 0, female: 0, other: 0 };
+  const accommodationGenderCounts = { male: 0, female: 0, other: 0 };
+
+  const addGender = (target: typeof genderCounts, g?: string) => {
+    const norm = (g || 'Male').trim().toLowerCase();
+    if (norm === 'female') target.female++;
+    else if (norm === 'male') target.male++;
+    else target.other++;
+  };
+
   registrations.forEach((r) => {
+    // Gender count for Lead + any Team Members
+    addGender(genderCounts, r.gender);
+    if (r.is_team && Array.isArray(r.team_members)) {
+      r.team_members.forEach((tm) => addGender(genderCounts, tm.gender || r.gender));
+    }
+
     if (r.accommodation_required) {
       const count = r.accommodation_participants || 1;
       const days = r.accommodation_days || 0;
       totalAccommodationParticipants += count;
       totalRequestedAccommodationDays += count * days;
+
+      addGender(accommodationGenderCounts, r.gender);
+      if (r.is_team && Array.isArray(r.team_members)) {
+        r.team_members.forEach((tm) => addGender(accommodationGenderCounts, tm.gender || r.gender));
+      }
     }
 
     if (r.meal_requirements) {
@@ -1404,7 +1425,7 @@ export async function getDashboardStats(): Promise<PreRegistrationStats> {
     if (status === 'Pending Contact') followupCounts.pending_contact++;
     else if (status === 'Contacted') followupCounts.contacted++;
     else if (status === 'Awaiting Payment') followupCounts.awaiting_payment++;
-    else if (status === 'Confirmed') followupCounts.confirmed++;
+    else if (status === 'Confirmed' || status === 'Paid') followupCounts.confirmed++;
     else if (status === 'Cancelled') followupCounts.cancelled++;
   });
 
@@ -1419,6 +1440,8 @@ export async function getDashboardStats(): Promise<PreRegistrationStats> {
     estimated_meal_charges: estimatedMealCharges,
     total_estimated_charges: totalEstimatedCharges,
     followup_counts: followupCounts,
+    gender_counts: genderCounts,
+    accommodation_gender_counts: accommodationGenderCounts,
   };
 }
 

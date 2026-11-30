@@ -120,8 +120,13 @@ export const AdminDashboardPage: React.FC = () => {
               <CountUp value={stats.total_accommodation_participants} />
             )}
           </div>
-          <div className="mt-2 text-[11px] text-[#00F5B8]">
-            Guests requesting hostel beds
+          <div className="mt-2 text-[11px] text-[#00F5B8] flex items-center gap-2 flex-wrap">
+            <span>Guests requesting hostel beds</span>
+            {stats && (
+              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#040E12] border border-[#00F5B8]/25 text-[#9FB9C1]">
+                ♂ {stats.accommodation_gender_counts.male} · ♀ {stats.accommodation_gender_counts.female}
+              </span>
+            )}
           </div>
         </div>
 
@@ -162,6 +167,74 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
           <div className="mt-2 text-[11px] text-[#9FB9C1]">
             Estimated accommodation &amp; meal value
+          </div>
+        </div>
+      </div>
+
+      {/* GENDER BIFURCATION & HOSTEL BLOCK COUNTS */}
+      <div className="p-5 rounded-xl bg-[#061419]/80 border border-[#00F5B8]/20 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#00F5B8]/15">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#00F5B8]" />
+            <h3 className="text-sm font-bold text-[#F0FDF9] uppercase tracking-wider">
+              Gender Bifurcation &amp; Hostel Block Counts
+            </h3>
+          </div>
+          <span className="text-xs text-[#9FB9C1]">
+            Total registered individuals (Lead + Team Members) &amp; hostel bed split
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="p-4 rounded-xl bg-[#040E12] border border-sky-500/30 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
+                Male · Boys Hostel
+              </div>
+              <div className="text-2xl font-bold font-mono text-[#F0FDF9] mt-1 tabular-nums">
+                {loading || !stats ? <Skeleton className="h-7 w-12 bg-[#0B1E26]" /> : stats.gender_counts.male}
+              </div>
+              <div className="text-[11px] text-[#9FB9C1] mt-1">
+                Hostel Stay: <strong className="text-sky-300 font-mono">{stats?.accommodation_gender_counts.male || 0}</strong>
+              </div>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center justify-center text-lg font-bold">
+              ♂
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-[#040E12] border border-pink-500/30 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-pink-400">
+                Female · Girls Hostel
+              </div>
+              <div className="text-2xl font-bold font-mono text-[#F0FDF9] mt-1 tabular-nums">
+                {loading || !stats ? <Skeleton className="h-7 w-12 bg-[#0B1E26]" /> : stats.gender_counts.female}
+              </div>
+              <div className="text-[11px] text-[#9FB9C1] mt-1">
+                Hostel Stay: <strong className="text-pink-300 font-mono">{stats?.accommodation_gender_counts.female || 0}</strong>
+              </div>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-pink-500/15 border border-pink-500/30 text-pink-400 flex items-center justify-center text-lg font-bold">
+              ♀
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-[#040E12] border border-purple-500/30 flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-purple-400">
+                Other / Unspecified
+              </div>
+              <div className="text-2xl font-bold font-mono text-[#F0FDF9] mt-1 tabular-nums">
+                {loading || !stats ? <Skeleton className="h-7 w-12 bg-[#0B1E26]" /> : stats.gender_counts.other}
+              </div>
+              <div className="text-[11px] text-[#9FB9C1] mt-1">
+                Hostel Stay: <strong className="text-purple-300 font-mono">{stats?.accommodation_gender_counts.other || 0}</strong>
+              </div>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-400 flex items-center justify-center">
+              <Users className="w-5 h-5" />
+            </div>
           </div>
         </div>
       </div>
