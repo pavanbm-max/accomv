@@ -378,6 +378,14 @@ export const RegisterPage: React.FC = () => {
                     </span>
                   </div>
                 </div>
+
+                {/* IGNITRON 2K26 Mascot Emblem */}
+                <img
+                  src="/ignitron-mascot.jpg"
+                  alt="Ignitron 2K26 Mascot"
+                  className="hidden xs:block h-11 w-11 sm:h-14 sm:w-14 rounded-xl object-cover border border-[#00F5B8]/35 shadow-[0_0_16px_rgba(0,245,184,0.25)] transition-transform duration-200 group-hover:scale-105 flex-shrink-0"
+                  loading="eager"
+                />
               </div>
             </div>
           </div>

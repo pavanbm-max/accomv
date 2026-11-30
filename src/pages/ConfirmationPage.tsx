@@ -140,8 +140,15 @@ export const ConfirmationPage: React.FC = () => {
           
           {/* Success Banner */}
           <div className="text-center space-y-4">
-            <div className="w-16 h-16 rounded-full bg-[#00F5B8]/15 border border-[#00F5B8]/30 flex items-center justify-center mx-auto shadow-[0_0_24px_rgba(0,245,184,0.3)]">
-              <CheckCircle2 className="w-9 h-9 text-[#00F5B8]" />
+            <div className="relative w-20 h-20 mx-auto">
+              <img
+                src="/ignitron-mascot.jpg"
+                alt="Ignitron 2K26 Mascot"
+                className="w-20 h-20 rounded-2xl object-cover border-2 border-[#00F5B8]/40 shadow-[0_0_24px_rgba(0,245,184,0.3)]"
+              />
+              <div className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-[#00F5B8] text-[#021713] flex items-center justify-center shadow-md border-2 border-[#040E12]">
+                <CheckCircle2 className="w-4 h-4" />
+              </div>
             </div>
 
             <div>

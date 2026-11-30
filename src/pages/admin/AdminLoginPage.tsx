@@ -34,7 +34,14 @@ export const AdminLoginPage: React.FC = () => {
     <div className="page-ambient-bg min-h-[calc(100vh-4rem)] flex items-center justify-center p-4 bg-transparent text-[#F0FDF9]">
       <div className="w-full max-w-md rounded-xl bg-[#061419]/85 backdrop-blur-xl border border-[#00F5B8]/20 shadow-[0_8px_32px_rgba(0,0,0,0.65)] hover:border-[#00F5B8]/35 transition-all duration-300 p-6 sm:p-8 space-y-6 relative overflow-hidden before:absolute before:inset-x-0 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-[#00F5B8]/40 before:to-transparent">
         <div className="text-center space-y-3">
-          <LogoPlaceholder size="md" variant="stacked" showBadge={true} className="mx-auto" />
+          <div className="flex items-center justify-center gap-3">
+            <img
+              src="/ignitron-mascot.jpg"
+              alt="Ignitron 2K26 Mascot"
+              className="w-12 h-12 rounded-xl object-cover border border-[#00F5B8]/35 shadow-[0_0_16px_rgba(0,245,184,0.25)]"
+            />
+            <LogoPlaceholder size="md" variant="stacked" showBadge={true} />
+          </div>
           <h2 className="text-xl font-bold text-[#F0FDF9] font-heading tracking-tight pt-1">
             Staff &amp; desk login
           </h2>

@@ -10,7 +10,12 @@ export const Navbar: React.FC = () => {
   return (
     <header className="sticky top-0 z-40 w-full bg-[#03090C]/80 border-b border-[#00F5B8]/15 backdrop-blur-xl transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-2 transition-all duration-300 group hover:drop-shadow-[0_0_16px_rgba(0,245,184,0.35)]">
+        <Link to="/" className="flex items-center gap-2.5 transition-all duration-300 group hover:drop-shadow-[0_0_16px_rgba(0,245,184,0.35)]">
+          <img
+            src="/favicon.png?v=3"
+            alt="Ignitron Mascot"
+            className="h-8 w-8 rounded-lg object-cover border border-[#00F5B8]/35 shadow-[0_0_12px_rgba(0,245,184,0.2)] flex-shrink-0"
+          />
           <LogoPlaceholder size="md" showBadge={true} />
         </Link>
 
