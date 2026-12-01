@@ -4,16 +4,27 @@ import { FollowupStatusBadge } from '../../components/FollowupStatusBadge';
 import { LogoPlaceholder } from '../../components/LogoPlaceholder';
 import { formatINR, formatDate } from '../../lib/formatters';
 import { getDashboardStats, getPreRegistrations } from '../../lib/api';
+import {
+  expandRegistrationsToParticipants,
+  computeDailyOccupancy,
+  computeDashboardOverviewMetrics,
+  formatDateKeyDisplay,
+  type DashboardOverviewMetrics,
+} from '../../lib/participantAnalytics';
 import type { PreRegistrationStats, PreRegistration } from '../../types';
 import { Skeleton } from '../../components/Skeleton';
 import { 
   Users, 
+  UsersRound,
+  User,
   BedDouble, 
   Calendar, 
   IndianRupee, 
   Utensils, 
   RefreshCw, 
   ArrowRight,
+  ArrowDownToLine,
+  ArrowUpFromLine,
   Clock,
   PhoneCall,
   AlertCircle,
@@ -25,6 +36,7 @@ import { Link } from 'react-router-dom';
 
 export const AdminDashboardPage: React.FC = () => {
   const [stats, setStats] = useState<PreRegistrationStats | null>(null);
+  const [overview, setOverview] = useState<DashboardOverviewMetrics | null>(null);
   const [recentRegistrations, setRecentRegistrations] = useState<PreRegistration[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -37,6 +49,9 @@ export const AdminDashboardPage: React.FC = () => {
       ]);
       setStats(s);
       setRecentRegistrations(regs.slice(0, 8));
+      const { participants } = expandRegistrationsToParticipants(regs);
+      const { days } = computeDailyOccupancy(participants);
+      setOverview(computeDashboardOverviewMetrics(regs, participants, days));
     } catch (e) {
       console.error('Failed to load dashboard:', e);
     } finally {
@@ -167,6 +182,108 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
           <div className="mt-2 text-[11px] text-[#9FB9C1]">
             Estimated accommodation &amp; meal value
+          </div>
+        </div>
+      </div>
+
+      {/* UNIFIED PARTICIPANT & TODAY'S LIVE OPERATIONS (Asia/Kolkata) */}
+      <div className="p-5 rounded-xl bg-[#061419]/80 backdrop-blur-xl border border-[#00F5B8]/20 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#00F5B8]/15">
+          <div>
+            <h3 className="text-sm font-bold text-[#F0FDF9] uppercase tracking-wider">
+              Unified Participant &amp; Daily Operations ({overview ? formatDateKeyDisplay(overview.todayDateKey) : 'IST'})
+            </h3>
+            <p className="text-xs text-[#9FB9C1]">
+              Distinguishes registration submissions from individual headcount and live Asia/Kolkata occupancy.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <Link
+              to="/admin/all-registrations"
+              className="px-2.5 py-1 rounded-md bg-[#040E12] border border-[#00F5B8]/25 text-[#00F5B8] hover:border-[#00F5B8]/60 font-semibold"
+            >
+              All Participants →
+            </Link>
+            <Link
+              to="/admin/arrivals"
+              className="px-2.5 py-1 rounded-md bg-[#040E12] border border-[#00F5B8]/25 text-[#00F5B8] hover:border-[#00F5B8]/60 font-semibold"
+            >
+              Date-Wise Arrivals →
+            </Link>
+            <Link
+              to="/admin/occupancy"
+              className="px-2.5 py-1 rounded-md bg-[#040E12] border border-[#00F5B8]/25 text-[#00F5B8] hover:border-[#00F5B8]/60 font-semibold"
+            >
+              Daily Occupancy →
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">
+          <div className="p-3.5 rounded-lg bg-[#040E12] border border-[#00F5B8]/15">
+            <div className="text-[10px] uppercase tracking-wider text-[#9FB9C1] font-semibold">Indiv. Submissions</div>
+            <div className="text-xl font-bold font-mono text-sky-300 mt-1">
+              {loading || !overview ? <Skeleton className="h-6 w-10 bg-[#0B1E26]" /> : overview.totalIndividualRegistrations}
+            </div>
+            <div className="text-[10px] text-[#5A7E88] mt-0.5">
+              {overview?.totalIndividualParticipants ?? 0} participant(s)
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-[#040E12] border border-[#00F5B8]/15">
+            <div className="text-[10px] uppercase tracking-wider text-[#9FB9C1] font-semibold">Team Submissions</div>
+            <div className="text-xl font-bold font-mono text-[#00F5B8] mt-1">
+              {loading || !overview ? <Skeleton className="h-6 w-10 bg-[#0B1E26]" /> : overview.totalTeamRegistrations}
+            </div>
+            <div className="text-[10px] text-[#5A7E88] mt-0.5">
+              {overview?.totalTeamMembers ?? 0} team member(s)
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-[#040E12] border border-[#00F5B8]/25">
+            <div className="text-[10px] uppercase tracking-wider text-[#9FB9C1] font-semibold flex items-center gap-1">
+              <UsersRound className="w-3 h-3 text-[#00F5B8]" /> Total People
+            </div>
+            <div className="text-xl font-bold font-mono text-[#F0FDF9] mt-1">
+              {loading || !overview ? <Skeleton className="h-6 w-10 bg-[#0B1E26]" /> : overview.totalParticipants}
+            </div>
+            <div className="text-[10px] text-[#5A7E88] mt-0.5">
+              Expected Arrivals: {overview?.totalExpectedArrivals ?? 0}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-[#040E12] border border-emerald-500/25">
+            <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-semibold flex items-center gap-1">
+              <ArrowDownToLine className="w-3 h-3" /> Today&apos;s Arrivals
+            </div>
+            <div className="text-xl font-bold font-mono text-emerald-300 mt-1">
+              {loading || !overview ? <Skeleton className="h-6 w-10 bg-[#0B1E26]" /> : overview.todaysArrivals}
+            </div>
+            <div className="text-[10px] text-[#5A7E88] mt-0.5">
+              Departures Today: {overview?.todaysDepartures ?? 0}
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-[#040E12] border border-[#00F5B8]/25">
+            <div className="text-[10px] uppercase tracking-wider text-[#00F5B8] font-semibold flex items-center gap-1">
+              <BedDouble className="w-3 h-3" /> Tonight&apos;s Beds
+            </div>
+            <div className="text-xl font-bold font-mono text-[#00F5B8] mt-1">
+              {loading || !overview ? <Skeleton className="h-6 w-10 bg-[#0B1E26]" /> : overview.todaysOvernightOccupancy}
+            </div>
+            <div className="text-[10px] text-[#5A7E88] mt-0.5">Overnight occupancy</div>
+          </div>
+
+          <div className="p-3.5 rounded-lg bg-[#040E12] border border-[#00F5B8]/15">
+            <div className="text-[10px] uppercase tracking-wider text-[#9FB9C1] font-semibold">Payment Split</div>
+            <div className="text-sm font-bold font-mono mt-1 flex items-center gap-2">
+              <span className="text-emerald-300">{overview?.paymentCompletedRegistrations ?? 0} Paid</span>
+              <span className="text-[#5A7E88]">/</span>
+              <span className="text-amber-300">{overview?.paymentPendingRegistrations ?? 0} Pend</span>
+            </div>
+            <div className="text-[10px] text-[#5A7E88] mt-0.5">
+              {overview?.paymentCompletedParticipants ?? 0}p paid · {overview?.paymentPendingParticipants ?? 0}p pend
+            </div>
           </div>
         </div>
       </div>

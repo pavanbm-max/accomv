@@ -13,6 +13,9 @@ import { AdminLayout } from './pages/admin/AdminLayout';
 import { AdminLoginPage } from './pages/admin/AdminLoginPage';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { AdminRegistrationsPage } from './pages/admin/AdminRegistrationsPage';
+import { AdminAllRegistrationsPage } from './pages/admin/AdminAllRegistrationsPage';
+import { AdminDateWiseArrivalsPage } from './pages/admin/AdminDateWiseArrivalsPage';
+import { AdminDailyOccupancyPage } from './pages/admin/AdminDailyOccupancyPage';
 import { AdminAnnouncementsPage } from './pages/admin/AdminAnnouncementsPage';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
@@ -98,6 +101,9 @@ export const App: React.FC = () => {
                   <Route path="/admin" element={<AdminLayout />}>
                     <Route index element={<AdminDashboardPage />} />
                     <Route path="registrations" element={<AdminRegistrationsPage />} />
+                    <Route path="all-registrations" element={<AdminAllRegistrationsPage />} />
+                    <Route path="arrivals" element={<AdminDateWiseArrivalsPage />} />
+                    <Route path="occupancy" element={<AdminDailyOccupancyPage />} />
                     <Route path="checkin-checkout" element={<AdminCheckInOutPage />} />
                     <Route path="outbox" element={<AdminMailOutboxPage />} />
                     <Route path="announcements" element={<AdminAnnouncementsPage />} />
