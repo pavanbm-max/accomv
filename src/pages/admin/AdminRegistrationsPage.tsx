@@ -12,6 +12,11 @@ import {
   deleteRegistration,
   sendQrPassEmails
 } from '../../lib/api';
+import {
+  exportIndividualRegistrationsXlsx,
+  exportTeamRegistrationsXlsx,
+  exportPaymentFilteredXlsx,
+} from '../../lib/excelExport';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import type { PreRegistration, CoordinatorFollowupStatus } from '../../types';
@@ -337,14 +342,66 @@ export const AdminRegistrationsPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const count = await exportIndividualRegistrationsXlsx(registrations);
+              toastSuccess(`Exported ${count} individual registrations to IGNITRON_Individual_Registrations.xlsx`);
+            }}
+            disabled={registrations.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#061419] border border-[#00F5B8]/25 text-[#00F5B8] text-xs font-semibold hover:border-[#00F5B8]/60 hover:bg-[#081F28] transition-all disabled:opacity-50"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Indiv. .xlsx</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              const count = await exportTeamRegistrationsXlsx(registrations);
+              toastSuccess(`Exported ${count} team registrations to IGNITRON_Team_Registrations.xlsx`);
+            }}
+            disabled={registrations.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#061419] border border-[#00F5B8]/25 text-[#00F5B8] text-xs font-semibold hover:border-[#00F5B8]/60 hover:bg-[#081F28] transition-all disabled:opacity-50"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Team .xlsx</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              const count = await exportPaymentFilteredXlsx(registrations, 'Completed');
+              toastSuccess(`Exported ${count} completed payments to IGNITRON_Payment_Completed.xlsx`);
+            }}
+            disabled={registrations.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#061419] border border-emerald-500/25 text-emerald-300 text-xs font-semibold hover:border-emerald-500/60 hover:bg-[#081F28] transition-all disabled:opacity-50"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Paid .xlsx</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              const count = await exportPaymentFilteredXlsx(registrations, 'Pending');
+              toastSuccess(`Exported ${count} pending payments to IGNITRON_Payment_Pending.xlsx`);
+            }}
+            disabled={registrations.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#061419] border border-amber-500/25 text-amber-300 text-xs font-semibold hover:border-amber-500/60 hover:bg-[#081F28] transition-all disabled:opacity-50"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Pending .xlsx</span>
+          </button>
+
           <button
             onClick={handleExportCSV}
             disabled={registrations.length === 0}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#061419] border border-[#00F5B8]/25 text-[#00F5B8] text-xs font-semibold hover:border-[#00F5B8]/60 hover:bg-[#081F28] transition-all disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#061419] border border-[#00F5B8]/25 text-[#9FB9C1] text-xs font-semibold hover:border-[#00F5B8]/60 hover:text-[#F0FDF9] transition-all disabled:opacity-50"
           >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>Export CSV</span>
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>CSV</span>
           </button>
 
           <button

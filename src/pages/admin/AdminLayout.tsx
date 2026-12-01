@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Component } from 'react';
 import { Outlet, Link, useLocation, Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { LogoPlaceholder } from '../../components/LogoPlaceholder';
@@ -6,6 +6,9 @@ import { getPreRegistrations, getDueCheckoutAlerts } from '../../lib/api';
 import { 
   LayoutDashboard, 
   Users, 
+  UsersRound,
+  Calendar,
+  BedDouble,
   Megaphone, 
   UserCog, 
   Settings as SettingsIcon, 
@@ -18,6 +21,45 @@ import {
   Mail,
   BellRing
 } from 'lucide-react';
+
+class AdminSectionErrorBoundary extends Component<
+  { children: React.ReactNode; resetKey: string },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode; resetKey: string }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Section rendering error' };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="max-w-2xl mx-auto my-8 p-6 rounded-2xl bg-[#061419] border border-red-500/30 text-center space-y-3">
+          <h2 className="text-base font-bold text-red-300">Section Temporarily Unavailable</h2>
+          <p className="text-xs text-[#9FB9C1]">{this.state.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="px-4 py-2 rounded-lg bg-[#00F5B8] text-[#021713] text-xs font-bold"
+          >
+            Retry Section
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export const AdminLayout: React.FC = () => {
   const location = useLocation();
@@ -58,6 +100,9 @@ export const AdminLayout: React.FC = () => {
   const navItems = [
     { label: 'Dashboard', path: '/admin', icon: LayoutDashboard, adminOnly: false, badge: 0 },
     { label: 'Pre-Registrations', path: '/admin/registrations', icon: Users, adminOnly: false, badge: 0 },
+    { label: 'All Registrations', path: '/admin/all-registrations', icon: UsersRound, adminOnly: false, badge: 0 },
+    { label: 'Date-Wise Arrivals', path: '/admin/arrivals', icon: Calendar, adminOnly: false, badge: 0 },
+    { label: 'Daily Occupancy', path: '/admin/occupancy', icon: BedDouble, adminOnly: false, badge: 0 },
     { label: 'Check-In / Out', path: '/admin/checkin-checkout', icon: UserCheck, adminOnly: false, badge: dueCheckoutCount },
     { label: 'Scanning Desk', path: '/scan', icon: QrCode, adminOnly: false, badge: 0 },
     { label: 'Mail Outbox', path: '/admin/outbox', icon: Mail, adminOnly: true, badge: 0 },
@@ -189,7 +234,9 @@ export const AdminLayout: React.FC = () => {
             </span>
           </Link>
         )}
-        <Outlet />
+        <AdminSectionErrorBoundary resetKey={location.pathname}>
+          <Outlet />
+        </AdminSectionErrorBoundary>
       </main>
     </div>
   );
